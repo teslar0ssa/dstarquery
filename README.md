@@ -41,6 +41,7 @@ system's setting, and a click is remembered in that browser.
 | `sender/dbbackup` | `/dstar/tools/dbbackup` | each sending gateway only |
 | `sender/root.crontab` | root's crontab | each sending gateway only |
 | `db/dstar_global.schema.sql` | (reference) gateway DB schema | |
+| `tools/inventory.sh` | run by hand: `sudo bash inventory.sh` | any server, read-only snapshot for troubleshooting |
 
 `server/` is deployed only to the query server and `sender/` only to the gateways. `dbrestore` never goes to a gateway.
 
