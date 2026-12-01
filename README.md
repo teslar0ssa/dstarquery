@@ -43,7 +43,6 @@ system's setting, and a click is remembered in that browser.
 | `server/postgres/pg_hba.conf` | `/var/lib/pgsql/data/pg_hba.conf` | query server |
 | `sender/dbbackup` | `/dstar/tools/dbbackup`: export + upload, scheduled in `/etc/cron.d/dstarquery-sender` | each sending gateway |
 | `sender/setup-sender.sh` | run once by hand on a gateway | each sending gateway |
-| `sender/legacy/` | KF5BSZ's original full-dump script (still in use there until it moves to the new sender) | KF5BSZ |
 | `db/dstar_global.schema.sql` | (reference) gateway DB schema | |
 | `tools/inventory.sh` | run by hand: `sudo bash inventory.sh` | any server, read-only snapshot for troubleshooting |
 
@@ -57,9 +56,10 @@ for how gateway data reaches the site.
 3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Done 2026-12-01.
 4. **Security fixes** from `docs/INVENTORY.md`. Done 2026-12-01: read-only database role, PHP rewrite,
    `/admins/` removed, pg_hba lockdown, unused packages removed (`deploy/server-cleanup.sh`).
-5. **New feed, tested on WD5TR first.** Built (docs/FEED.md): slim CSV bundles over SFTP-only accounts,
-   freshest-data-wins import with an atomic swap, per-gateway status on the site. KF5BSZ's legacy dumps
-   are accepted alongside until it moves to the new sender (half-hourly or hourly, to save its metered link).
+5. **New feed.** Done 2026-12-01 (docs/FEED.md): slim CSV bundles over SFTP-only accounts,
+   freshest-data-wins import with an atomic swap, standby failover, per-gateway status on the site.
+   WD5TR is the primary (every 15 minutes); KF5BSZ is the standby (hourly, to save its metered link).
+   The old full-dump upload path was retired the same day.
 6. **New design.**
 7. **Build a fresh server from this repo's instructions** (EL10), switch DNS, and retire this one.
    This also proves anyone can run their own copy.

@@ -1,5 +1,5 @@
 # root crontab on query.ke5bms.com (crontab -l -u root). Managed in git: server/cron/root.crontab.
-# Import gateway uploads (new feed bundles and KF5BSZ's legacy dumps). Logs: journalctl -t dstarquery-import
+# Import gateway uploads. Logs: journalctl -t dstarquery-import
 */2 * * * * /usr/local/sbin/dstarquery-import
 # Refresh gateway upload accounts and their allowed home IPs. Logs: journalctl -t dstarquery-feed-accounts
 7 * * * * /usr/local/sbin/dstarquery-feed-accounts

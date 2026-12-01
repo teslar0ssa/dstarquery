@@ -2,11 +2,10 @@
 # dstarquery-import - load the freshest good gateway data into the site's database.
 #
 # Installed as /usr/local/sbin/dstarquery-import (root:root, 700); run by root's cron every 2 minutes.
-# Replaces dbrestore. Logs: journalctl -t dstarquery-import
+# Logs every upload's outcome: journalctl -t dstarquery-import
 #
-# Inputs (each gateway's identity comes from where its upload lands, never from the upload itself):
+# Input (each gateway's identity comes from where its upload lands, never from the upload itself):
 #   /srv/dstarquery-feed/feed-<gw>/incoming/*.tar.gz   bundles from sender/dbbackup (SFTP, renamed when complete)
-#   /backup/tmp/backup.{tar,ts,tmp}                     KF5BSZ's legacy full dump, until it moves to the new sender
 #
 # A bundle holds manifest.txt, sync_mng.csv and sync_rip.csv: only the columns the site uses.
 # Each run:
@@ -14,7 +13,7 @@
 #   2. checks it: allowed files only, checksums, sane times, enough terminal records
 #   3. chooses which gateway's data the site shows. Data is "current" if its newest record
 #      (last_mod_time) is within 20 minutes of the freshest any gateway has; among current data the
-#      gateway listed first in feed-senders.conf wins (KF5BSZ's legacy dumps rank last). So the primary
+#      gateway listed first in feed-senders.conf wins. So the primary
 #      stays live through normal timing differences and a backup takes over only when it falls behind.
 #      Each gateway's latest good upload is kept as a standby copy: if the live gateway sends nothing
 #      confirming its data for 30 minutes, the best standby with newer data takes over right away.
@@ -27,11 +26,8 @@ umask 027
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 FEED_ROOT=/srv/dstarquery-feed
-LEGACY_IN=/backup/tmp
-LEGACY_SENDER=kf5bsz
 WORK=/var/lib/dstarquery-feed     # its own folder: postgres needs to read import files here
 DB=dstar_global
-SCRATCH_DB=dstar_import          # legacy dumps are restored here first, then converted
 WEB_ROLE=apache
 WEBROOT=/home/query/public_html  # backup.ts is still written for the site's fallback display
 MIN_ROWS=1000                    # fewer terminal records than this means a broken export
@@ -135,47 +131,6 @@ check_bundle() {  # bundle-file sender dest-dir
 }
 
 # ---------------------------------------------------------------------------
-# KF5BSZ's legacy upload: a full pg_dump. Convert it into a bundle directory (same checks follow).
-convert_legacy() {  # dest-dir; prints nothing, returns non-zero with a message on stdout on failure
-  local d="$1" ts_text exp rows
-  [ -f "$LEGACY_IN/backup.tmp" ] || return 2                         # nothing new
-  # The flag is sent before the timestamp file; wait for it (up to 10 minutes).
-  if [ ! -f "$LEGACY_IN/backup.ts" ] || [ "$LEGACY_IN/backup.ts" -ot "$LEGACY_IN/backup.tmp" ]; then
-    if [ $(( $(now) - $(stat -c %Y "$LEGACY_IN/backup.tmp") )) -lt 600 ]; then return 2; fi
-  fi
-  rm -f "$LEGACY_IN/backup.tmp"
-
-  as_pg pg_restore -l "$LEGACY_IN/backup.tar" >/dev/null 2>&1 || { echo "backup.tar is not a valid dump"; return 1; }
-  rows=$(as_pg pg_restore --data-only --table=sync_mng -f - "$LEGACY_IN/backup.tar" 2>/dev/null |
-         awk '/^COPY /{c=1; next} /^\\\.$/{c=0} c{n++} END{print n+0}')
-  [ "$rows" -ge "$MIN_ROWS" ] || { echo "dump has only $rows terminal records"; return 1; }
-
-  ts_text=$(head -c 200 "$LEGACY_IN/backup.ts" 2>/dev/null | tr -cd 'A-Za-z0-9 :/.,()+_-')
-  exp=$(date -u -d "${ts_text%-*}" +%s 2>/dev/null) || exp=$(stat -c %Y "$LEGACY_IN/backup.tar")
-  rm -f "$LEGACY_IN/backup.ts"
-
-  as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null
-  as_pg createdb "$SCRATCH_DB" || { echo "could not create scratch database"; return 1; }
-  as_pg pg_restore -d "$SCRATCH_DB" --no-owner --no-privileges -Ft "$LEGACY_IN/backup.tar" >/dev/null 2>&1 || true
-  mkdir -p "$d"
-  if ! as_pg psql -X -q -v ON_ERROR_STOP=1 -d "$SCRATCH_DB" \
-        -c "\\copy (SELECT last_mod_time, target_cs, user_cs, regist_rp_cs, zonerp_cs, pc_hostname FROM sync_mng WHERE NOT del_flg ORDER BY target_cs) TO STDOUT CSV" > "$d/sync_mng.csv" ||
-     ! as_pg psql -X -q -v ON_ERROR_STOP=1 -d "$SCRATCH_DB" \
-        -c "\\copy (SELECT user_cs, regist_rp_cs FROM sync_rip WHERE NOT del_flg ORDER BY user_cs, regist_rp_cs) TO STDOUT CSV" > "$d/sync_rip.csv"; then
-    as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null; echo "could not read the restored dump"; return 1
-  fi
-  as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null
-  {
-    echo "format=1"; echo "sender=$LEGACY_SENDER"; echo "generator=legacy-pg_dump"
-    echo "exported_at=$(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ)"
-    echo "sync_mng_rows=$(wc -l < "$d/sync_mng.csv")"; echo "sync_rip_rows=$(wc -l < "$d/sync_rip.csv")"
-    echo "sync_mng_sha256=$(sha256sum "$d/sync_mng.csv" | cut -d' ' -f1)"
-    echo "sync_rip_sha256=$(sha256sum "$d/sync_rip.csv" | cut -d' ' -f1)"
-  } > "$d/manifest.txt"
-  tar -czf "$d.tar.gz" -C "$d" manifest.txt sync_mng.csv sync_rip.csv && rm -rf "$d"
-}
-
-# ---------------------------------------------------------------------------
 # Load a checked bundle into new tables and swap them in, in one transaction.
 import_bundle() {  # dir sender exported_epoch data_as_of terminals registrations
   local d="$1"
@@ -259,13 +214,13 @@ live_state() {
   echo "${v:-||}"
 }
 
-# Preference: gateways in feed-senders.conf, in file order (first = primary), then the legacy
-# KF5BSZ dump path (unless KF5BSZ is listed itself), then anything else. Lower number wins.
+# Preference: gateways in feed-senders.conf, in file order (first = primary), then anything else
+# (a gateway removed from the list whose account still exists). Lower number wins.
 mapfile -t PREFERENCE < <(awk '!/^[[:space:]]*(#|$)/ {print $1}' "$SENDERS_CONF" 2>/dev/null)
 rank() {
   local i
   for i in "${!PREFERENCE[@]}"; do [ "${PREFERENCE[$i]}" = "$1" ] && { echo "$i"; return; }; done
-  if [ "$1" = "$LEGACY_SENDER" ]; then echo 100; else echo 200; fi
+  echo 200
 }
 
 publish_timestamp() {  # exported_epoch sender  (backup.ts: fallback for the site, same format as before)
@@ -297,12 +252,6 @@ for inc in "$FEED_ROOT"/feed-*/incoming; do
   for old in "${files[@]:1}"; do rm -f "$old"; done             # superseded
   mv -f "${files[0]}" "$TMP/$sender.tar.gz" && cands+=("$sender") && is_new[$sender]=1
 done
-msg=$(convert_legacy "$TMP/$LEGACY_SENDER"); rc=$?
-if [ "$rc" -eq 0 ]; then
-  cands+=("$LEGACY_SENDER"); is_new[$LEGACY_SENDER]=1
-elif [ "$rc" -eq 1 ]; then
-  log "$LEGACY_SENDER (legacy dump): rejected: $msg"; record "$LEGACY_SENDER" "rejected: $msg" "$(now)" "" "" ""
-fi
 # If the live gateway has gone quiet (or nothing is live), also consider the other gateways'
 # standby copies: their latest good uploads, kept from earlier runs.
 if [ -z "$live_sender" ] || [ "$live_silent" = 1 ]; then
@@ -394,13 +343,17 @@ for s in "${order[@]}"; do
     fi
   elif [ -n "${is_standby[$s]:-}" ]; then
     continue                                    # an earlier upload, already recorded when it arrived
-  elif [ "${epoch[$s]}" -eq "$live_epoch" ]; then
-    record "$s" "same data as the site already shows" "$exp" "$asof" "$term" "$reg"
-    confirm_live "$s" "$exp"
-  elif [ "${epoch[$s]}" -gt "$live_epoch" ] && [ -n "$live_sender" ]; then
-    record "$s" "newer data, but $live_sender is preferred and still current" "$exp" "$asof" "$term" "$reg"
   else
-    record "$s" "older than the site's data; not used" "$exp" "$asof" "$term" "$reg"
+    if [ "${epoch[$s]}" -eq "$live_epoch" ]; then
+      result="same data as the site already shows"
+      confirm_live "$s" "$exp"
+    elif [ "${epoch[$s]}" -gt "$live_epoch" ] && [ -n "$live_sender" ]; then
+      result="newer data, but $live_sender is preferred and still current"
+    else
+      result="older than the site's data; not used"
+    fi
+    record "$s" "$result" "$exp" "$asof" "$term" "$reg"
+    log "$s: received $term terminals / $reg registrations (data as of $asof UTC); kept as standby: $result"
   fi
 done
 exit 0
