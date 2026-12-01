@@ -1,5 +1,7 @@
-// Light/dark toggle. Loaded in <head> so the saved theme applies before the page paints.
-// Default: follow the visitor's system setting. A click saves the choice on this device.
+// The site's one script. Loaded in <head> so the saved theme applies before the page paints.
+//  1. Light/dark toggle: follows the visitor's system setting until they click; the choice is saved.
+//  2. Local times: <time datetime="...Z" data-local> elements are rewritten in the visitor's own
+//     time zone and language (the server's text, in Central time, stays if JavaScript is off).
 (function () {
   'use strict';
   var KEY = 'theme';
@@ -31,11 +33,31 @@
     media.addEventListener('change', function () { if (!saved()) { apply(current()); } });
   }
 
+  function localizeTimes() {
+    if (!window.Intl || !Intl.DateTimeFormat) { return; }
+    var fmt;
+    try {
+      fmt = new Intl.DateTimeFormat(undefined, {
+        weekday: 'short', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+      });
+    } catch (e) { return; }
+    var els = document.querySelectorAll('time[data-local][datetime]');
+    for (var i = 0; i < els.length; i++) {
+      var d = new Date(els[i].getAttribute('datetime'));
+      if (!isNaN(d.getTime())) {
+        els[i].title = els[i].textContent;          // the original (site time zone) on hover
+        els[i].textContent = fmt.format(d);
+      }
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     var button = document.getElementById('theme-toggle');
-    if (!button) { return; }
+    if (!button) { localizeTimes(); return; }
     button.hidden = false;
     apply(current());
+    localizeTimes();
     button.addEventListener('click', function () {
       var next = current() === 'dark' ? 'light' : 'dark';
       chosen = next;
