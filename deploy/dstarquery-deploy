@@ -268,7 +268,29 @@ apply_system() {
     fi
     log "site check passed"
   fi
-  if [ "$pg_changed" = 1 ]; then systemctl reload postgresql; log "reloaded postgresql"; fi
+  if [ "$pg_changed" = 1 ]; then
+    systemctl reload postgresql
+    log "reloaded postgresql"
+    sleep 2
+    # Both logins must still work: postgres (dbrestore, admins) and the website (health.php).
+    if ! runuser -u postgres -- psql -X -At -d dstar_global -c 'SELECT 1' >/dev/null 2>&1 || ! health_check; then
+      log "database check FAILED after the pg_hba change; putting the previous file back"
+      for entry in "${CHANGED[@]}"; do
+        [ "$entry" = crontab ] && continue
+        IFS='|' read -r _ dst _ _ <<<"$entry"
+        case "$dst" in
+          */pg_hba.conf)
+            if [ -e "$bk$dst" ]; then
+              cp "$bk$dst" "$dst"; chown postgres:postgres "$dst"; chmod 600 "$dst"
+              if have restorecon; then restorecon "$dst"; fi
+            fi ;;
+        esac
+      done
+      systemctl reload postgresql
+      die "pg_hba change undone and postgresql reloaded with the old rules (other changes above were applied)"
+    fi
+    log "database check passed (postgres and the website can both log in)"
+  fi
   log "done. Previous versions saved in $bk"
 }
 

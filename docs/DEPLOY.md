@@ -97,6 +97,11 @@ refuses dumps that are unreadable or have fewer than 1,000 terminal records, so 
 the site. It restores as the `postgres` user and re-grants the website's read access. It updates the site's
 timestamp only after the restored data checks out. See what it did with `journalctl -t dbrestore`.
 
+Only two database logins exist, both by Linux identity over the local socket (`pg_hba.conf`): `postgres`
+(dbrestore, and admins via `sudo -u postgres psql`) and `apache` (the website). Everything else, including
+any network connection, is rejected. When `--apply-system` changes `pg_hba.conf`, it checks both logins
+afterwards and puts the old file back if either fails.
+
 The website reads the database as the role `apache`, the same name as the OS user php-fpm runs as, so peer
 authentication needs no password. That role can read `sync_mng`, `sync_rip` and `sync_gip` only: not the
 gateway's user table, and it can't write anything. Set it up once (safe to re-run) in a root shell:

@@ -48,7 +48,7 @@ jobs:
       - name: Shell script check
         run: |
           shellcheck --version | head -n2
-          shellcheck -S warning deploy/dstarquery-deploy deploy/setup-server.sh deploy/setup-https.sh server/sbin/dbrestore sender/dbbackup
+          shellcheck -S warning deploy/dstarquery-deploy deploy/setup-server.sh deploy/setup-https.sh deploy/server-cleanup.sh server/sbin/dbrestore sender/dbbackup
 
   deploy:
     needs: check

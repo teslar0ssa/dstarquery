@@ -77,7 +77,7 @@ The database (`db/dstar_global.schema.sql`, schema only):
    anyone holding the gateway's root key could become root here. The fix: the script moved to
    `/usr/local/sbin/dbrestore` (root:root, 700), root's cron now calls that path, and `/backup` is owned by root.
    `kf5bsz` still owns `/backup/tmp`, where uploads land.
-2. **High (website side FIXED by the PHP rewrite; `trust` removal pending): the website connects as the database superuser with no password.** `pg_hba.conf` trusts every local
+2. **High (FIXED: the website uses a read-only role; pg_hba allows only peer logins for `postgres` and `apache`, everything else rejected): the website connected as the database superuser with no password.** `pg_hba.conf` trusts every local
    connection, and the PHP pages connect as `postgres`. Any PHP bug gives an attacker full control of the
    database and a shell as `postgres` (via `COPY … PROGRAM`).
 3. **High (FIXED: `dbrestore` strips it to timestamp characters, and the rewrite no longer `include`s it): the uploaded timestamp file runs as PHP.** `index.php` uses `include('backup.ts')`, so anything the
