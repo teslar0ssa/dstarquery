@@ -1,7 +1,9 @@
 # How query.ke5bms.com runs today
 
-Captured 2026-12-01 from `inventory.sh` on the server. Every file under `server/` and `sender/`
-is an exact copy of what was running then. Nothing has been changed yet.
+Captured 2026-12-01 from `inventory.sh` on the server, before any changes: a historical record.
+The files described here have since been replaced. The old full-dump upload (`dbbackup` → `/backup/tmp`
+→ `dbrestore`) was retired on 2026-12-01; gateways now send through the new feed (docs/FEED.md), and the
+original scripts remain in this repo's git history.
 
 ## The big picture
 

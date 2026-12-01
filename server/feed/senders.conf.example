@@ -17,9 +17,6 @@
 #
 # After editing it on the server, run: sudo /usr/local/sbin/dstarquery-feed-accounts
 # (otherwise the change is picked up within the hour).
-#
-# Legacy: KF5BSZ still uploads full dumps to /backup/tmp with its old script until it moves to the
-# new sender; dstarquery-import handles both.
 
 # Example (not a real gateway):
 # mygw  home.example.net  ssh-ed25519 AAAAC3Nza...  root@mygw-dstarquery-feed

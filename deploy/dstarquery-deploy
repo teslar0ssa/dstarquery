@@ -294,7 +294,7 @@ apply_system() {
     systemctl reload postgresql
     log "reloaded postgresql"
     sleep 2
-    # Both logins must still work: postgres (dbrestore, admins) and the website (health.php).
+    # Both logins must still work: postgres (dstarquery-import, admins) and the website (health.php).
     if ! runuser -u postgres -- psql -X -At -d dstar_global -c 'SELECT 1' >/dev/null 2>&1 || ! health_check; then
       log "database check FAILED after the pg_hba change; putting the previous file back"
       for entry in "${CHANGED[@]}"; do

@@ -12,8 +12,6 @@
                                                       newest upload per gateway → checks → preferred current data wins
                                                       load new tables → verify → swap in one transaction
                                                       public.feed_status → health dot + "Gateway feeds" footer
- KF5BSZ (legacy, until migrated):
-   full pg_dump + backup.ts + backup.tmp ── scp ──► /backup/tmp  → converted by the importer, same checks
 ```
 
 ## What is sent
@@ -38,7 +36,7 @@ hashes), no gateway list. A bundle is about 3–4 MB, compared with the 64 MB fu
 - How recent a gateway's data is means its newest `last_mod_time`, so a gateway whose sync has stalled
   looks old even if it keeps exporting.
 - **Preference:** gateways are ranked by their order in `/etc/dstarquery/feed-senders.conf` (first = primary).
-  KF5BSZ's legacy dumps rank last. Data within 20 minutes of the freshest any gateway has is "current", and
+  Data within 20 minutes of the freshest any gateway has is "current", and
   among current data the most preferred gateway wins. So WD5TR stays live through normal timing
   differences. A backup takes over only when the primary falls more than 20 minutes behind or goes quiet,
   and the primary takes back over as soon as it's current again.

@@ -34,7 +34,7 @@ say "1. Database logins after the pg_hba lockdown"
 pg_ok=0; web_ok=0
 runuser -u postgres -- psql -X -At -d dstar_global -c 'SELECT 1' >/dev/null 2>&1 && pg_ok=1
 [ "$(curl -fsS --noproxy '*' --max-time 15 --resolve "$SITE_HOST:443:127.0.0.1" "https://$SITE_HOST/health.php" 2>/dev/null)" = OK ] && web_ok=1
-[ "$pg_ok" = 1 ] && ok "postgres can log in (dbrestore, admins)" || echo "    PROBLEM: postgres cannot log in"
+[ "$pg_ok" = 1 ] && ok "postgres can log in (dstarquery-import, admins)" || echo "    PROBLEM: postgres cannot log in"
 [ "$web_ok" = 1 ] && ok "the website can read the database (health.php = OK)" || echo "    PROBLEM: health.php is not OK"
 if grep -qE '^[^#]*\btrust\b' "$PG_HBA"; then
   echo "    note: $PG_HBA still contains 'trust'. Run: /usr/local/sbin/dstarquery-deploy --apply-system"
