@@ -39,4 +39,4 @@ clear diffs. See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits toge
 - Publish with a fresh, squashed history (or scrub it with `git filter-repo`). `docs/INVENTORY.md` in the
   current history contains this server's IP and its security findings.
 - Check the history for hostnames, keys and passwords (none today).
-- Add a LICENSE and a setup guide for people running their own copy.
+- Add a setup guide for people running their own copy. (The LICENSE, MIT, is already in place.)
