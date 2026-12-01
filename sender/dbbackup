@@ -1,0 +1,13 @@
+#!/bin/bash
+# dump current DB to /backup/tmp/backup.tar
+/usr/bin/pg_dump -U dstar dstar_global -Ft  -f /backup/tmp/backup.tar
+
+# create backup tag for notification
+touch /backup/tmp/backup.tmp
+date | tr -d '\n' > /backup/tmp/backup.ts
+echo '-kf5bsz' >> /backup/tmp/backup.ts
+
+# transfer files to machine that will hold backup
+scp -i /root/.ssh/id_rsa /backup/tmp/backup.tar kf5bsz@query.ke5bms.com:/backup/tmp/backup.tar
+scp -i /root/.ssh/id_rsa /backup/tmp/backup.tmp kf5bsz@query.ke5bms.com:/backup/tmp/backup.tmp
+scp -i /root/.ssh/id_rsa /backup/tmp/backup.ts kf5bsz@query.ke5bms.com:/backup/tmp/backup.ts

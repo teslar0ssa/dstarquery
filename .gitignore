@@ -1,0 +1,14 @@
+# generated on the server by dbrestore
+server/public_html/backup.ts
+
+# database dumps and data never go in git
+*.tar
+*.dump
+*.sql.gz
+backup.tmp
+
+# secrets and local files
+.env
+*.pem
+*.key
+dstar-inventory-*

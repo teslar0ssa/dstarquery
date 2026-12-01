@@ -1,0 +1,3 @@
+# root crontab on the sending gateway (kf5bsz)
+# perform dbbackup for query.ke5bms.com
+00,30 * * * * /dstar/tools/dbbackup

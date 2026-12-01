@@ -1,0 +1,13 @@
+#!/bin/bash
+if [ -f /backup/tmp/backup.tmp ]
+   then
+        # Remove Tmp File (prevents double fire)
+        rm /backup/tmp/backup.tmp
+
+        # update timestamp file & remove temp one
+        cp /backup/tmp/backup.ts /home/query/public_html/backup.ts
+        chown nginx.nginx /home/query/public_html/backup.ts
+        rm /backup/tmp/backup.ts
+
+        pg_restore -U postgres -d dstar_global -c -O -Ft /backup/tmp/backup.tar
+fi
