@@ -32,7 +32,7 @@ if ($raw === '') {
        what the D*STAR network shows registered to them: all registered terminals, at which gateways, and
        where the last transmission took place for each terminal. Administrators can use it to diagnose
        problems with terminal registration, or to make sure a new registration request on their gateway is
-       not a duplicate. The database is replicated from a D*STAR gateway twice an hour.</p>
+       not a duplicate. The database is copied from D*STAR gateways every 15 minutes.</p>
     <p>Have a PC name and need the callsign? Use the <a href="/findCSfromName.php">PC name lookup</a>.</p>
   </details>
 </section>
@@ -40,11 +40,8 @@ if ($raw === '') {
 } elseif (!$valid) {
     message('error', 'That doesn’t look like a callsign. Use only letters A–Z and digits 0–9, up to 8 characters.');
 } else {
-    echo '<h2 class="result-title">' . h($call) . "</h2>\n";
-
-    if ($info = callook_lookup($call)) {
-        echo render_callook($info);
-    }
+    $info = callook_lookup($call);
+    $lic  = $info ? callook_facts($info) : null;
 
     try {
         $repeaters = db_rows(
@@ -59,7 +56,8 @@ if ($raw === '') {
         );
         $terminals = db_rows(
             "SELECT trim(target_cs) AS terminal, trim(zonerp_cs) AS last_rx, pc_hostname,
-                    to_char(last_mod_time, 'YYYY-MM-DD HH24:MI') AS updated
+                    to_char(last_mod_time, 'YYYY-MM-DD HH24:MI') AS updated,
+                    extract(epoch FROM last_mod_time)::bigint AS updated_epoch
                FROM sync_mng
               WHERE NOT del_flg AND user_cs = $1
               ORDER BY target_cs",
@@ -72,51 +70,85 @@ if ($raw === '') {
         exit;
     }
 
+    // One-line summary under the callsign, e.g. "3 terminals · 2 gateways · home WD5TR B"
+    $summary = [];
+    if ($repeaters) {
+        $n = count($terminals);
+        $g = count($repeaters);
+        $summary[] = $n . ($n === 1 ? ' terminal' : ' terminals');
+        $summary[] = $g . ($g === 1 ? ' gateway' : ' gateways');
+        if ((int) $repeaters[0]['terminals'] > 0) {
+            $summary[] = 'home ' . $repeaters[0]['repeater'];
+        }
+    }
+    ?>
+<div class="result">
+  <div class="id">
+    <section class="hero" aria-label="Callsign">
+<?php if ($lic): ?>
+      <p class="kicker"><?= h(implode(' · ', array_filter([$lic['kind'], $lic['class']]))) ?></p>
+<?php endif; ?>
+      <h1><?= h($call) ?></h1>
+<?php if ($summary): ?>
+      <p class="summary"><?= h(implode(' · ', $summary)) ?></p>
+<?php endif; ?>
+    </section>
+<?php if ($lic): ?>
+    <dl class="facts">
+<?php foreach ($lic['facts'] as $label => $value): ?>
+      <dt><?= h($label) ?></dt><dd><?= h($value) ?></dd>
+<?php endforeach; ?>
+      <dt>Source</dt><dd><a href="https://callook.info/<?= h(rawurlencode($call)) ?>">callook.info</a><?php if ($lic['uls']): ?> · <a href="<?= h($lic['uls']) ?>">FCC licence record</a><?php endif; ?></dd>
+    </dl>
+<?php endif; ?>
+  </div>
+<?php
     if (!$repeaters && !$terminals) {
         message('empty', 'No D*STAR registration found for <strong>' . h($call) . '</strong>.');
     }
 
     if ($repeaters) {
         ?>
-<section class="card">
-  <h3>Registered at</h3>
-  <div class="scroll"><table>
-    <thead><tr><th>Gateway</th><th class="num">Terminals</th><th>More</th></tr></thead>
-    <tbody>
+  <section class="card">
+    <h2>Registered at</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Gateway</th><th class="num">Terminals</th><th class="num"><span class="visually-hidden">Link</span></th></tr></thead>
+      <tbody>
 <?php foreach ($repeaters as $r): ?>
-      <tr>
-        <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? ' <span class="home" title="Possible home gateway">★</span>' : '' ?></td>
-        <td class="num"><?= (int) $r['terminals'] ?></td>
-        <td><a href="http://www.dstarusers.org/viewrepeater.php?system=<?= h(rawurlencode(strtoupper($r['repeater']))) ?>">DstarUsers</a></td>
-      </tr>
+        <tr>
+          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?></td>
+          <td class="num"><?= (int) $r['terminals'] ?></td>
+          <td class="num link"><a href="http://www.dstarusers.org/viewrepeater.php?system=<?= h(rawurlencode(strtoupper($r['repeater']))) ?>" title="<?= h($r['repeater']) ?> on DstarUsers"><span class="link-text">DstarUsers </span>↗</a></td>
+        </tr>
 <?php endforeach; ?>
-    </tbody>
-  </table></div>
-  <p class="hint">★ Possible home gateway: where you would edit the terminal information below.</p>
-</section>
+      </tbody>
+    </table></div>
+    <p class="hint">★ Home: the possible home gateway, where you would edit the terminals below.</p>
+  </section>
 <?php
     }
 
     if ($terminals) {
         ?>
-<section class="card">
-  <h3>Terminals</h3>
-  <div class="scroll"><table class="stack">
-    <thead><tr><th>Terminal</th><th>Last RF RX</th><th>PC name</th><th>Updated (UTC)</th></tr></thead>
-    <tbody>
+  <section class="card">
+    <h2>Terminals <span class="count">· <?= count($terminals) ?></span></h2>
+    <div class="scroll"><table class="stack data">
+      <thead><tr><th>Terminal</th><th>Last heard on RF</th><th>PC name</th><th class="num">Updated</th></tr></thead>
+      <tbody>
 <?php foreach ($terminals as $t): ?>
-      <tr>
-        <td class="cs" data-label="Terminal"><?= h($t['terminal']) ?></td>
-        <td class="cs" data-label="Last RF RX"><?= h($t['last_rx']) ?></td>
-        <td data-label="PC name"><?= h($t['pc_hostname']) ?></td>
-        <td class="nowrap" data-label="Updated (UTC)"><?= h($t['updated']) ?></td>
-      </tr>
+        <tr>
+          <td class="cs" data-label="Terminal"><?= h($t['terminal']) ?></td>
+          <td data-label="Last heard on RF"><?= h($t['last_rx']) ?></td>
+          <td class="mono" data-label="PC name"><?= h($t['pc_hostname']) ?></td>
+          <td class="num nowrap" data-label="Updated"><?= time_tag($t['updated_epoch'] === null ? null : (int) $t['updated_epoch'], $t['updated'] . ' UTC', 'short') ?></td>
+        </tr>
 <?php endforeach; ?>
-    </tbody>
-  </table></div>
-</section>
+      </tbody>
+    </table></div>
+  </section>
 <?php
     }
+    echo "</div>\n";
 }
 
 page_end();

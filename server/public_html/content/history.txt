@@ -7,6 +7,8 @@
 #  - Lines starting with # are ignored. Web addresses become links automatically.
 #  - A line like  == Some title ==  starts a separately collapsed section below it.
 #
+12/01/2026 - New look! Choose "Console" or "Clean" style, light or dark, and standard, color-blind-friendly or high-contrast colors with the settings button at the top. Times now show in your own time zone.
+12/01/2026 - Second gateway feed added: WD5TR (every 15 minutes) with KF5BSZ as automatic backup.
 12/01/2026 - Moved to GitHub with automatic deploys. HTTPS. Pages rebuilt: phone-friendly, dark mode, safer database access.
 06/07/2022 - Moved to another new host, same specs, better Internet, lower price.
 02/20/2022 - Moved to new host, CentOS Stream, 2GB/30GB, and nginx

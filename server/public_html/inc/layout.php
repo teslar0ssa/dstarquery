@@ -97,12 +97,13 @@ function asset(string $path): string
  * A <time> element: the server's text (site time zone) for browsers without JavaScript; site.js
  * rewrites it into each visitor's own time zone using the machine-readable UTC datetime.
  */
-function time_tag(?int $epoch, string $text): string
+function time_tag(?int $epoch, string $text, string $style = ''): string
 {
     if ($epoch === null) {
         return '<time>' . h($text) . '</time>';
     }
-    return '<time datetime="' . h(gmdate('Y-m-d\TH:i:s\Z', $epoch)) . '" data-local>' . h($text) . '</time>';
+    return '<time datetime="' . h(gmdate('Y-m-d\TH:i:s\Z', $epoch)) . '" data-local'
+         . ($style !== '' ? '="' . h($style) . '"' : '') . '>' . h($text) . '</time>';
 }
 
 function page_start(string $title, string $active): void
@@ -121,29 +122,65 @@ function page_start(string $title, string $active): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title><?= h($full) ?></title>
-<meta name="description" content="Look up what the D*STAR network has registered for a ham radio callsign: gateways, terminals, last RF heard, and PC names. Updated from a D*STAR gateway every 30 minutes.">
+<meta name="description" content="Look up what the D*STAR network has registered for a ham radio callsign: gateways, terminals, last RF heard, and PC names. Updated from D*STAR gateways every 15 minutes.">
 <script src="<?= h(asset('/assets/site.js')) ?>"></script>
 <link rel="stylesheet" href="<?= h(asset('/assets/site.css')) ?>">
 <link rel="icon" href="/favicon.ico">
 </head>
 <body>
 <header class="site">
-  <div class="wrap">
-    <div class="title">
-      <a class="brand" href="/index.php"><?= h(SITE_NAME) ?></a>
-      <span class="byline">by KE5BMS</span>
-    </div>
-    <nav>
+  <div class="wrap bar">
+    <a class="brand" href="/index.php"><span class="mark" aria-hidden="true">D*</span><span class="name">D<span class="star">*</span>STAR <span class="long">Information </span>Query</span></a>
+    <span class="byline">by KE5BMS</span>
+    <nav aria-label="Lookups">
 <?php foreach ($nav as $key => [$href, $label]): ?>
       <a href="<?= h($href) ?>"<?= $key === $active ? ' aria-current="page"' : '' ?>><?= h($label) ?></a>
 <?php endforeach; ?>
     </nav>
-    <button type="button" id="theme-toggle" class="theme-toggle" hidden aria-label="Switch to dark mode" title="Switch to dark mode">
-      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
-    </button>
+    <div class="tools">
+      <button type="button" id="display-toggle" class="icon-btn" hidden aria-expanded="false" aria-controls="display-panel" aria-label="Display settings" title="Display settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      </button>
+      <button type="button" id="theme-toggle" class="icon-btn theme-toggle" hidden aria-label="Switch to dark mode" title="Switch to dark mode">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="display-panel" class="display-panel" hidden>
+    <div class="wrap">
+<?php foreach (DISPLAY_SETTINGS as $name => [$legend, $options]): ?>
+      <fieldset>
+        <legend><?= h($legend) ?></legend>
+        <div class="segmented">
+<?php foreach ($options as $value => $label): ?>
+          <label><input type="radio" name="<?= h($name) ?>" value="<?= h($value) ?>"><span><?= h($label) ?></span></label>
+<?php endforeach; ?>
+        </div>
+      </fieldset>
+<?php endforeach; ?>
+      <p class="note">Saved in this browser. Status dots also differ in shape: ● up to date, ▲ delayed, ■ out of date.</p>
+    </div>
   </div>
 </header>
+<?php if (date('Y-m-d') < DISPLAY_HINT_UNTIL): ?>
+<div id="display-hint" class="display-hint" hidden>
+  <p class="wrap"><span><strong>New look!</strong> Prefer the old style, or need easier-to-read colors? Pick a look, light or dark, and color-blind-friendly or high-contrast colors with the settings button
+    <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+    at the top.</span>
+    <span class="actions"><button type="button" id="display-hint-show">Show me</button><button type="button" id="display-hint-close" class="quiet">Dismiss</button></span></p>
+</div>
+<?php endif; ?>
+<?php
+    if ($feed['when'] !== '') {
+        [$level, $label] = feed_health($feed['age'], $feed['sender']);
+        echo '<div class="status"><p class="wrap"><span class="health ' . h($level) . '"><span class="dot" aria-hidden="true"></span>'
+           . h($label) . '</span> Database updated ' . time_tag($feed['epoch'], $feed['when'])
+           . ($feed['from'] !== '' ? ' from <strong>' . h($feed['from']) . '</strong>' : '')
+           . ($feed['age'] !== null ? ' (' . h(human_age($feed['age'])) . ')' : '')
+           . "</p></div>\n";
+    }
+?>
 <main class="wrap">
 <?php
     $notice = render_notice();
@@ -153,14 +190,6 @@ function page_start(string $title, string $active): void
     if ($feed['age'] !== null && $feed['age'] > feed_thresholds($feed['sender'])[1]) {
         echo '<aside class="banner stale" role="alert"><p><strong>The data may be out of date.</strong> '
            . 'The last update from the gateway arrived ' . h(human_age($feed['age'])) . ".</p></aside>\n";
-    }
-    if ($feed['when'] !== '') {
-        [$level, $label] = feed_health($feed['age'], $feed['sender']);
-        echo '<p class="feed"><span class="health ' . h($level) . '"><span class="dot" aria-hidden="true"></span>'
-           . h($label) . '</span> Database updated ' . time_tag($feed['epoch'], $feed['when'])
-           . ($feed['from'] !== '' ? ' from ' . h($feed['from']) : '')
-           . ($feed['age'] !== null ? ' (' . h(human_age($feed['age'])) . ')' : '')
-           . "</p>\n";
     }
 }
 
@@ -172,20 +201,19 @@ function page_end(): void
 </main>
 <footer class="site">
   <div class="wrap">
-    <p class="links">
-      <a href="https://status.ke5bms.com">Status page</a>
-      <a href="http://www.dstarusers.org">DstarUsers.org</a>
-    </p>
 <?php if ($gateways): ?>
-    <p class="gateways">Gateway feeds:
+    <p class="gateways">Gateway feeds
 <?php foreach ($gateways as $g): ?>
 <?php [$level, $label] = $g['ok'] ? feed_health($g['age'], $g['sender']) : ['stale', 'Last upload had a problem']; ?>
       <span class="gw" title="<?= h($g['name'] . ': ' . $label) ?>"><span class="health <?= h($level) ?>"><span class="dot" role="img" aria-label="<?= h($label) ?>"></span></span><?= h($g['name']) ?> <?= h(human_age($g['age'])) ?></span>
 <?php endforeach; ?>
     </p>
 <?php endif; ?>
-    <p class="copy">© 2012–<?= h($year) ?> Dave Kleinatland, KE5BMS<br>
-       Original codebase © 2009–2012 William Stillwell, KI4SWY</p>
+    <p class="links">
+      <a href="https://status.ke5bms.com">Status page</a>
+      <a href="http://www.dstarusers.org">DstarUsers.org</a>
+    </p>
+    <p class="copy">© 2012–<?= h($year) ?> Dave Kleinatland, KE5BMS · Original codebase © 2009–2012 William Stillwell, KI4SWY</p>
     <details class="revisions">
       <summary>Revision history</summary>
 <?= render_history() ?>
