@@ -30,28 +30,26 @@ function safe_url(?string $url): ?string
     return ($url !== null && preg_match('~^https?://~i', $url)) ? $url : null;
 }
 
-function render_callook(array $d): string
+/**
+ * The licence details shown beside the callsign:
+ *   kind     'Operator' or 'Club station'      class  licence class (operators only)
+ *   facts    label => text, in display order   uls    FCC licence record URL, or null
+ */
+function callook_facts(array $d): array
 {
-    $type    = ($d['type'] ?? '') === 'CLUB' ? 'Club station' : 'Operator';
-    $rows    = [
-        'Name'     => $d['name'] ?? '',
-        'Class'    => $d['current']['operClass'] ?? '',
-        'Location' => $d['address']['line2'] ?? '',
-        'Expires'  => $d['otherInfo']['expiryDate'] ?? '',
+    $club  = ($d['type'] ?? '') === 'CLUB';
+    $facts = [
+        'Name'     => (string) ($d['name'] ?? ''),
+        'Location' => (string) ($d['address']['line2'] ?? ''),
+        'Expires'  => (string) ($d['otherInfo']['expiryDate'] ?? ''),
     ];
-    if (($d['type'] ?? '') === 'CLUB') {
-        unset($rows['Class']);
-        $t = trim(($d['trustee']['callsign'] ?? '') . ' ' . ($d['trustee']['name'] ?? ''));
-        $rows['Trustee'] = $t;
+    if ($club) {
+        $facts['Trustee'] = trim(($d['trustee']['callsign'] ?? '') . ' ' . ($d['trustee']['name'] ?? ''));
     }
-    $html = "<section class=\"card\">\n<h3>$type <small>via <a href=\"https://callook.info/\">callook.info</a></small></h3>\n<dl class=\"facts\">\n";
-    foreach ($rows as $label => $value) {
-        if ($value !== '') {
-            $html .= '<dt>' . h($label) . '</dt><dd>' . h($value) . "</dd>\n";
-        }
-    }
-    if ($uls = safe_url($d['otherInfo']['ulsUrl'] ?? null)) {
-        $html .= '<dt>FCC ULS</dt><dd><a href="' . h($uls) . "\">License record</a></dd>\n";
-    }
-    return $html . "</dl>\n</section>\n";
+    return [
+        'kind'  => $club ? 'Club station' : 'Operator',
+        'class' => $club ? '' : ucfirst(strtolower((string) ($d['current']['operClass'] ?? ''))),
+        'facts' => array_filter($facts, fn ($v) => $v !== ''),
+        'uls'   => safe_url($d['otherInfo']['ulsUrl'] ?? null),
+    ];
 }

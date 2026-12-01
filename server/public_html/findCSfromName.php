@@ -50,22 +50,24 @@ if ($raw === '') {
     if (!$rows) {
         message('empty', 'No PC names start with <strong>' . h($q) . '</strong>.');
     } else {
-        $more = count($rows) === PCNAME_LIMIT ? ' (first ' . PCNAME_LIMIT . ' shown; type more of the name to narrow it down)' : '';
+        $more = count($rows) === PCNAME_LIMIT ? 'First ' . PCNAME_LIMIT . ' shown; type more of the name to narrow it down.' : '';
         ?>
 <section class="card">
-  <h3>PC names starting with <?= h($q) ?></h3>
-  <p class="hint"><?= count($rows) ?> found<?= h($more) ?></p>
-  <div class="scroll"><table>
+  <h2>PC names starting with <?= h($q) ?> <span class="count">· <?= count($rows) ?></span></h2>
+  <div class="scroll"><table class="data">
     <thead><tr><th>PC name</th><th>Callsign</th></tr></thead>
     <tbody>
 <?php foreach ($rows as $r): ?>
       <tr>
-        <td><?= h($r['pc_hostname']) ?></td>
+        <td class="mono"><?= h($r['pc_hostname']) ?></td>
         <td class="cs"><a href="/index.php?callsign=<?= h(rawurlencode($r['callsign'])) ?>"><?= h($r['callsign']) ?></a></td>
       </tr>
 <?php endforeach; ?>
     </tbody>
   </table></div>
+<?php if ($more !== ''): ?>
+  <p class="hint"><?= h($more) ?></p>
+<?php endif; ?>
 </section>
 <?php
     }

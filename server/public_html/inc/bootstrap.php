@@ -20,6 +20,13 @@ const FEED_DEFAULT_INTERVAL = 30;
 const CONTENT_DIR      = __DIR__ . '/../content';          // notice.txt, history.txt (edit on GitHub)
 const CALLOOK_TIMEOUT  = 3;                                // seconds
 
+// Display settings offered in the header (site.js saves the visitor's choices in their browser).
+const DISPLAY_SETTINGS = [
+    'look'    => ['Look', ['console' => 'Console', 'clean' => 'Clean']],
+    'theme'   => ['Brightness', ['auto' => 'Match device', 'light' => 'Light', 'dark' => 'Dark']],
+    'palette' => ['Colors', ['standard' => 'Standard', 'cvd' => 'Color-blind friendly', 'contrast' => 'High contrast']],
+];
+
 require __DIR__ . '/db.php';
 require __DIR__ . '/text.php';
 require __DIR__ . '/callook.php';
