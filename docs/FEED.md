@@ -48,7 +48,8 @@ hashes), no gateway list. A bundle is about 3–4 MB, compared with the 64 MB fu
 - Importing means loading new tables and swapping them in (about 1 second; lookups just wait a moment,
   never fail). Same data as the site shows: recorded as confirming the site is current, which keeps the
   health dot green. Otherwise the upload is recorded as older, or as newer-but-not-preferred, and not used.
-- If a gateway stops sending, the others keep the site updating. The footer shows when each gateway last sent.
+- If a gateway stops sending, the others keep the site updating. The footer lists each gateway with a
+  green/yellow/red dot (its own send rhythm; red also when its last upload was rejected) and when it last sent.
 
 Every outcome is in `public.feed_status` and the journal:
 

@@ -29,16 +29,18 @@ function load_feed_status(): array
     } catch (RuntimeException $e) {
         $rows = [];
     }
-    $out = ['when' => '', 'from' => '', 'sender' => '', 'age' => null, 'gateways' => []];
+    $out = ['when' => '', 'epoch' => null, 'from' => '', 'sender' => '', 'age' => null, 'gateways' => []];
     foreach ($rows as $r) {
         $ok = !preg_match('/^(rejected|import failed)/', (string) $r['last_result']);
         if ($r['uploaded'] !== null) {
-            $out['gateways'][] = ['name' => strtoupper($r['sender']), 'age' => max(0, time() - (int) $r['uploaded']), 'ok' => $ok];
+            $out['gateways'][] = ['sender' => $r['sender'], 'name' => strtoupper($r['sender']),
+                                  'age' => max(0, time() - (int) $r['uploaded']), 'ok' => $ok];
         }
         if ($r['live'] === 't' && $r['confirmed'] !== null && $out['sender'] === '') {
             $out['sender'] = $r['sender'];
             $out['from']   = strtoupper($r['sender']);
-            $out['when']   = date('D M j, g:i A T', (int) $r['confirmed']);
+            $out['when']   = date('D M j, g:i A T', (int) $r['confirmed']);   // shown without JavaScript
+            $out['epoch']  = (int) $r['confirmed'];                          // site.js shows it in local time
             $out['age']    = max(0, time() - (int) $r['confirmed']);
         }
     }
@@ -91,6 +93,18 @@ function asset(string $path): string
     return $path . '?v=' . (@filemtime(__DIR__ . '/..' . $path) ?: 1);
 }
 
+/**
+ * A <time> element: the server's text (site time zone) for browsers without JavaScript; site.js
+ * rewrites it into each visitor's own time zone using the machine-readable UTC datetime.
+ */
+function time_tag(?int $epoch, string $text): string
+{
+    if ($epoch === null) {
+        return '<time>' . h($text) . '</time>';
+    }
+    return '<time datetime="' . h(gmdate('Y-m-d\TH:i:s\Z', $epoch)) . '" data-local>' . h($text) . '</time>';
+}
+
 function page_start(string $title, string $active): void
 {
     $feed  = feed_status();
@@ -108,7 +122,7 @@ function page_start(string $title, string $active): void
 <meta name="color-scheme" content="light dark">
 <title><?= h($full) ?></title>
 <meta name="description" content="Look up what the D*STAR network has registered for a ham radio callsign: gateways, terminals, last RF heard, and PC names. Updated from a D*STAR gateway every 30 minutes.">
-<script src="<?= h(asset('/assets/theme.js')) ?>"></script>
+<script src="<?= h(asset('/assets/site.js')) ?>"></script>
 <link rel="stylesheet" href="<?= h(asset('/assets/site.css')) ?>">
 <link rel="icon" href="/favicon.ico">
 </head>
@@ -143,7 +157,7 @@ function page_start(string $title, string $active): void
     if ($feed['when'] !== '') {
         [$level, $label] = feed_health($feed['age'], $feed['sender']);
         echo '<p class="feed"><span class="health ' . h($level) . '"><span class="dot" aria-hidden="true"></span>'
-           . h($label) . '</span> Database updated <time>' . h($feed['when']) . '</time>'
+           . h($label) . '</span> Database updated ' . time_tag($feed['epoch'], $feed['when'])
            . ($feed['from'] !== '' ? ' from ' . h($feed['from']) : '')
            . ($feed['age'] !== null ? ' (' . h(human_age($feed['age'])) . ')' : '')
            . "</p>\n";
@@ -165,7 +179,8 @@ function page_end(): void
 <?php if ($gateways): ?>
     <p class="gateways">Gateway feeds:
 <?php foreach ($gateways as $g): ?>
-      <span class="<?= $g['ok'] ? 'gw-ok' : 'gw-problem' ?>"><?= h($g['name']) ?> <?= h(human_age($g['age'])) ?><?= $g['ok'] ? '' : ' (problem)' ?></span>
+<?php [$level, $label] = $g['ok'] ? feed_health($g['age'], $g['sender']) : ['stale', 'Last upload had a problem']; ?>
+      <span class="gw" title="<?= h($g['name'] . ': ' . $label) ?>"><span class="health <?= h($level) ?>"><span class="dot" role="img" aria-label="<?= h($label) ?>"></span></span><?= h($g['name']) ?> <?= h(human_age($g['age'])) ?></span>
 <?php endforeach; ?>
     </p>
 <?php endif; ?>
