@@ -49,8 +49,8 @@ system's setting, and a click is remembered in that browser.
 1. **Patch the current server.** Done 2026-12-01 (`dnf upgrade`, reboot).
 2. **Deploy from GitHub.** A push to `main` updates the server. Done 2026-12-01.
 3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Done 2026-12-01.
-4. **Security fixes** from `docs/INVENTORY.md`: a read-only DB user for the site, no PHP `include` of
-   uploaded files, escaped output, and a protected or removed `/admins/`.
+4. **Security fixes** from `docs/INVENTORY.md`. Done 2026-12-01: read-only database role, PHP rewrite,
+   `/admins/` removed, pg_hba lockdown, unused packages removed (`deploy/server-cleanup.sh`).
 5. **New feed, tested on WD5TR first.** Per-sender upload folders, atomic uploads, only the 3 needed tables,
    and a restore into staging followed by a switch-over. The legacy kf5bsz path keeps running unchanged until
    the new one has proven itself. Then kf5bsz moves over.
