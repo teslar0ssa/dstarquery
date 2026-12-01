@@ -62,3 +62,25 @@ Do this after the `dnf upgrade` and reboot.
 | Turn deploys off | Delete the `DEPLOY_SSH_KEY` secret (deploys are skipped with a warning), or empty `/home/deploy/.ssh/authorized_keys`. |
 
 The last 10 releases are kept in `/var/lib/dstarquery/releases/`.
+
+## HTTPS (Let's Encrypt)
+
+nginx serves the site on HTTPS only. Port 80 answers Let's Encrypt challenges and redirects everything else
+to `https://query.ke5bms.com` (keeping the path and query). The config also sends HSTS (browsers stick to
+HTTPS for a year), hides dotfiles such as `.git` and `.env`, and stops advertising the nginx and PHP versions.
+
+One-time setup, done in an SSH session on the server (plain `ssh ke5bms@query.ke5bms.com`, then type these
+at the bash prompt, so Windows quoting doesn't matter):
+
+```
+sudo bash /var/lib/dstarquery/releases/$(sudo cat /var/lib/dstarquery/current)/deploy/setup-https.sh
+sudo dstarquery-deploy --apply-system
+```
+
+The first command runs `deploy/setup-https.sh` from the release GitHub last deployed. It installs certbot
+(EPEL), opens port 443, gets the certificate through the web root, turns on automatic renewal (with an
+nginx reload after each renewal), and does a renewal dry run. certbot asks for an e-mail address and for
+you to accept the Let's Encrypt terms. The second command shows the nginx change, tests it, reloads
+nginx, and checks the site over HTTPS. If the check fails, it puts the old config back.
+
+Renewal: `systemctl list-timers certbot-renew.timer`. Test with `sudo certbot renew --dry-run`.

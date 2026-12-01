@@ -76,6 +76,8 @@ receive_release() {
   commit=$(sed -n 's/^commit=//p' "$TMP_DIR/tree/VERSION" | head -n1)
   [[ "$commit" =~ ^[0-9a-f]{7,64}$ ]] || die "VERSION has no valid commit id"
   id="$(date +%Y%m%d-%H%M%S)-${commit:0:12}"
+  local n=2 base="$id"
+  while [ -e "$RELEASES/$id" ] || [ -e "$RELEASES/$id-FAILED" ]; do id="$base-$n"; n=$((n + 1)); done
 
   chmod -R u+rwX,go-w "$TMP_DIR/tree"
   mv "$TMP_DIR/tree" "$RELEASES/$id"
@@ -85,19 +87,40 @@ receive_release() {
 }
 
 # ---------------------------------------------------------------------------
+# Load the site from this server itself (follows the HTTP->HTTPS redirect, checks the certificate).
+# Retries for ~10 s because nginx and php-fpm reloads finish in the background.
 health_check() {
-  local page
-  page=$(curl -fsSL --max-time 20 \
-           --resolve "$SITE_HOST:80:127.0.0.1" --resolve "$SITE_HOST:443:127.0.0.1" \
-           "http://$SITE_HOST/") || { log "home page did not load"; return 1; }
-  grep -q "$HEALTH_MARKER" <<<"$page" || { log "home page loaded but looks wrong"; return 1; }
-  curl -fsSL --max-time 20 -o /dev/null \
-       --resolve "$SITE_HOST:80:127.0.0.1" --resolve "$SITE_HOST:443:127.0.0.1" \
-       "http://$SITE_HOST/findCSfromName.php" || { log "findCSfromName.php did not load"; return 1; }
+  local try page why=""
+  local -a c=(curl -fsSL --noproxy '*' --max-time 15
+              --resolve "$SITE_HOST:80:127.0.0.1" --resolve "$SITE_HOST:443:127.0.0.1")
+  for try in 1 2 3 4 5; do
+    [ "$try" -gt 1 ] && sleep 2
+    if ! page=$("${c[@]}" "http://$SITE_HOST/" 2>&1); then why="home page did not load: ${page:0:200}"; continue; fi
+    if ! grep -q "$HEALTH_MARKER" <<<"$page"; then why="home page loaded but looks wrong"; continue; fi
+    if ! "${c[@]}" -o /dev/null "http://$SITE_HOST/findCSfromName.php" 2>/dev/null; then why="findCSfromName.php did not load"; continue; fi
+    return 0
+  done
+  log "health check: $why"
+  return 1
 }
 
-sync_web() {  # copy a release's public_html into the docroot (backup.ts is left alone)
-  rsync -rtp --delete --exclude=/backup.ts \
+# "systemctl reload nginx" returns before nginx has switched to the new config.
+# Wait until the master has started new worker processes, so checks test the new config.
+nginx_workers() { pgrep -P "$(cat /run/nginx.pid 2>/dev/null || echo 0)" 2>/dev/null | sort | tr '\n' ' '; }
+reload_nginx() {
+  local before i
+  before=$(nginx_workers)
+  systemctl reload nginx
+  for i in $(seq 1 20); do
+    [ "$(nginx_workers)" != "$before" ] && break
+    sleep 0.5
+  done
+  [ "$i" -lt 20 ] || log "warning: could not confirm nginx picked up the new config"
+  sleep 1
+}
+
+sync_web() {  # copy a release's public_html into the docroot (backup.ts and Let's Encrypt files are left alone)
+  rsync -rtp --delete --exclude=/backup.ts --exclude=/.well-known/ \
         --chown="$DOCROOT_OWNER" --chmod=D755,F644 \
         "$RELEASES/$1/server/public_html/" "$DOCROOT/"
   if have restorecon; then restorecon -R "$DOCROOT"; fi
@@ -228,8 +251,17 @@ apply_system() {
       if nginx -t; then die "nginx changes undone; nginx was not reloaded (other changes above were applied)"; fi
       die "nginx config still broken; fix by hand (backups in $bk)"
     fi
-    systemctl reload nginx
+    reload_nginx
     log "reloaded nginx"
+    if ! health_check; then
+      log "site check FAILED after the nginx change; putting the previous nginx files back"
+      for f in "${nginx_files[@]}"; do
+        if [ -e "$bk$f" ]; then cp -a "$bk$f" "$f"; else rm -f "$f"; fi
+      done
+      if nginx -t; then reload_nginx; fi
+      die "nginx changes undone and nginx reloaded with the old config (other changes above were applied)"
+    fi
+    log "site check passed"
   fi
   if [ "$pg_changed" = 1 ]; then systemctl reload postgresql; log "reloaded postgresql"; fi
   log "done. Previous versions saved in $bk"
