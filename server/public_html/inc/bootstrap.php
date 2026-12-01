@@ -15,7 +15,7 @@ const SITE_TIMEZONE    = 'America/Chicago';
 //   green  "Up to date"   within one interval + 15 minutes           (nothing missed)
 //   yellow "Delayed"      within three intervals + 15 minutes        (one or two sends missed)
 //   red    "Out of date"  beyond that, plus a warning banner         (three or more missed)
-const FEED_INTERVALS   = ['wd5tr' => 15, 'kf5bsz' => 30];
+const FEED_INTERVALS   = ['wd5tr' => 15, 'kf5bsz' => 60];
 const FEED_DEFAULT_INTERVAL = 30;
 const CONTENT_DIR      = __DIR__ . '/../content';          // notice.txt, history.txt (edit on GitHub)
 const CALLOOK_TIMEOUT  = 3;                                // seconds

@@ -8,7 +8,8 @@
 # minutes: how often to send (5, 10, 15, 20, 30 or 60; default 15). Sends happen 5 minutes past
 # each interval, just after the ICOM gateway's own sync (which runs at :00, :15, :30, :45).
 #
-# It installs /dstar/tools/dbbackup (keeping a copy of any older version), writes
+# It installs /dstar/tools/dbbackup (keeping a copy of any older version, and replacing any old
+# dbbackup line in root's crontab with its own schedule), writes
 # /etc/dstarquery-sender.conf, creates this gateway's upload key, records the query server's
 # host key, schedules the sends, and does a dry-run export. Then it prints the line to add to
 # server/feed/senders.conf. Safe to run again (for example to change the interval).
@@ -78,6 +79,16 @@ chmod 600 "$KNOWN_HOSTS"
 echo "    fingerprint: $(ssh-keygen -lf "$KNOWN_HOSTS" | awk '{print $2}')"
 echo "    Compare with the query server's own:  ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 echo "    If they differ, stop and delete $KNOWN_HOSTS."
+
+# Older setups (KF5BSZ's original script) ran dbbackup from root's crontab; the new schedule replaces that.
+if old=$(crontab -l -u root 2>/dev/null) && grep -qE '^[^#]*dbbackup' <<<"$old"; then
+  say "Removing the old dbbackup schedule from root's crontab"
+  backup="/root/crontab.before-dstarquery-$(date +%Y%m%d-%H%M%S)"
+  printf '%s\n' "$old" > "$backup"
+  grep -E '^[^#]*dbbackup' <<<"$old" | sed 's/^/    removed: /'
+  grep -vE '^[^#]*dbbackup' <<<"$old" | crontab -u root -
+  echo "    previous crontab saved as $backup"
+fi
 
 say "Schedule: every $EVERY minutes ($CRON)"
 cat > "$CRON" <<EOF

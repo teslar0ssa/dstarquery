@@ -42,6 +42,9 @@ hashes), no gateway list. A bundle is about 3–4 MB, compared with the 64 MB fu
   among current data the most preferred gateway wins. So WD5TR stays live through normal timing
   differences. A backup takes over only when the primary falls more than 20 minutes behind or goes quiet,
   and the primary takes back over as soon as it's current again.
+- **Standby copies and quick failover:** each gateway's latest good upload is kept. If the live gateway sends
+  nothing confirming its data for 30 minutes (two missed WD5TR sends), the best standby copy with newer data
+  takes over right away, without waiting for the backup's next upload.
 - Importing means loading new tables and swapping them in (about 1 second; lookups just wait a moment,
   never fail). Same data as the site shows: recorded as confirming the site is current, which keeps the
   health dot green. Otherwise the upload is recorded as older, or as newer-but-not-preferred, and not used.
@@ -66,7 +69,10 @@ On a gateway: `journalctl -t dstarquery-sender`. Test without sending: `sudo /ds
 2. On the query server, add that line to `/etc/dstarquery/feed-senders.conf` with the hostname or IP the
    uploads come from, then run `sudo /usr/local/sbin/dstarquery-feed-accounts`. This file is deliberately
    **not** in git: it says where your gateways connect from. `server/feed/senders.conf.example` shows the format.
-3. Add its send interval to `FEED_INTERVALS` in `server/public_html/inc/bootstrap.php` if it isn't 30 minutes,
-   so the health dot judges it correctly.
+3. Put it in preference order in `feed-senders.conf` (first line = primary). Current setup: WD5TR (every
+   15 minutes) is primary, KF5BSZ (hourly, metered link) is the backup.
+4. Add its send interval to `FEED_INTERVALS` in `server/public_html/inc/bootstrap.php` if it isn't 30 minutes,
+   so the health dot judges it correctly (green up to one interval + 15 minutes, yellow up to three
+   intervals + 15, then red with a banner).
 
 To remove a gateway, delete its line: its key stops working at the next accounts run, and its files are kept.
