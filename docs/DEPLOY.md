@@ -89,3 +89,18 @@ you to accept the Let's Encrypt terms. The second command shows the nginx change
 nginx, and checks the site over HTTPS. If the check fails, it puts the old config back.
 
 Renewal: `systemctl list-timers certbot-renew.timer`. Test with `sudo certbot renew --dry-run`.
+
+## Feed restores and database access
+
+`dbrestore` (root's cron, :15 and :45) loads a gateway dump only when a sender has flagged a new one. It
+refuses dumps that are unreadable or have fewer than 1,000 terminal records, so a broken gateway can't wipe
+the site. It restores as the `postgres` user and re-grants the website's read access. It updates the site's
+timestamp only after the restored data checks out. See what it did with `journalctl -t dbrestore`.
+
+The website reads the database as the role `apache`, the same name as the OS user php-fpm runs as, so peer
+authentication needs no password. That role can read `sync_mng`, `sync_rip` and `sync_gip` only: not the
+gateway's user table, and it can't write anything. Set it up once (safe to re-run) in a root shell:
+
+```
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d dstar_global < /var/lib/dstarquery/releases/$(cat /var/lib/dstarquery/current)/server/postgres/web-role.sql
+```

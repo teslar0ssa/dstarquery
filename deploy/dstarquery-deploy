@@ -98,6 +98,11 @@ health_check() {
     if ! page=$("${c[@]}" "http://$SITE_HOST/" 2>&1); then why="home page did not load: ${page:0:200}"; continue; fi
     if ! grep -q "$HEALTH_MARKER" <<<"$page"; then why="home page loaded but looks wrong"; continue; fi
     if ! "${c[@]}" -o /dev/null "http://$SITE_HOST/findCSfromName.php" 2>/dev/null; then why="findCSfromName.php did not load"; continue; fi
+    # health.php (when the site has one) checks the database connection and answers "OK".
+    if [ -f "$DOCROOT/health.php" ]; then
+      page=$("${c[@]}" "http://$SITE_HOST/health.php" 2>&1) || true
+      if [ "$page" != OK ]; then why="health.php did not answer OK: ${page:0:200}"; continue; fi
+    fi
     return 0
   done
   log "health check: $why"
