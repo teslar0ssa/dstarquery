@@ -77,10 +77,10 @@ The database (`db/dstar_global.schema.sql`, schema only):
    anyone holding the gateway's root key could become root here. The fix: the script moved to
    `/usr/local/sbin/dbrestore` (root:root, 700), root's cron now calls that path, and `/backup` is owned by root.
    `kf5bsz` still owns `/backup/tmp`, where uploads land.
-2. **High: the website connects as the database superuser with no password.** `pg_hba.conf` trusts every local
+2. **High (website side FIXED by the PHP rewrite; `trust` removal pending): the website connects as the database superuser with no password.** `pg_hba.conf` trusts every local
    connection, and the PHP pages connect as `postgres`. Any PHP bug gives an attacker full control of the
    database and a shell as `postgres` (via `COPY … PROGRAM`).
-3. **High: the uploaded timestamp file runs as PHP.** `index.php` uses `include('backup.ts')`, so anything the
+3. **High (FIXED: `dbrestore` strips it to timestamp characters, and the rewrite no longer `include`s it): the uploaded timestamp file runs as PHP.** `index.php` uses `include('backup.ts')`, so anything the
    sender puts in that file runs as code in the web app.
 4. **Medium: personal data is copied with no need for it.** The full dump brings over `unsync_user_mng`
    (e-mail addresses and password hashes) and users' PC IP addresses (`sync_mng.pc_ipaddr`). The site needs only
@@ -88,10 +88,10 @@ The database (`db/dstar_global.schema.sql`, schema only):
 5. **Medium: no updates since June 2022.** Upstream support for PHP 8.0 (Nov 2023) and PostgreSQL 13
    (2025-11-13) has ended, but EL9 ships PHP 8.0, PostgreSQL 13 and nginx 1.20 as full-life application streams
    with backported fixes. A `dnf update` brings them current until CentOS Stream 9 itself ends on 2027-05-31.
-6. **Medium: output isn't escaped (XSS).** Database values such as `pc_hostname` and data from callook.info are
+6. **Medium (FIXED by the rewrite: all output escaped, all queries parameterized, CSP header): output isn't escaped (XSS).** Database values such as `pc_hostname` and data from callook.info are
    echoed into the HTML as-is. SQL is built by joining strings. User input is restricted to `A-Z0-9` by a regex,
    so I found no direct SQL injection, but `termcount()` joins values read from the database straight into a query.
-7. **Medium: the "admin only" page is public** at `/admins/`.
+7. **Medium (FIXED: removed; `/admins/` now redirects to the main lookup): the "admin only" page is public** at `/admins/`.
 8. **Low/ops: the feed is fragile.** Lookups fail while a restore runs, because the tables are dropped first. Uploads
    aren't atomic, and nothing is checked or logged. The fixed filenames make a second sender impossible.
 9. **Low (HTTPS FIXED 2026-12-01): no HTTPS; `expose_php` on; callook.info fetched over plain HTTP on every lookup.**

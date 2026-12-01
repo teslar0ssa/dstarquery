@@ -1,131 +1,74 @@
 <?php
+// PC name lookup: callsigns whose terminal PC name starts with the given text.
+// URL: /findCSfromName.php?pcname=SHACK (POST still works for old forms on other sites).
+declare(strict_types=1);
+define('DSQ', true);
+require __DIR__ . '/inc/bootstrap.php';
 
-echo "<html>";
-echo "<style type='text/css'>";
-echo "BODY { scrollbar-base-color: #99CCFF ; scrollbar-arrow-color: white;scrollbar-DarkShadow-Color: blue; font-family: Verdana, Tahoma; font-size: 20px; }";
-echo "table { font-family: Verdana, Tahoma; font-size: 15px; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px;padding-top: 0px;padding-right: 0px;padding-bottom: 0px;padding-left: 0px;}";
-echo "</STYLE>";
+const PCNAME_LIMIT = 25;
 
+$raw   = input('pcname');
+$q     = strtoupper($raw);
+$valid = (bool) preg_match('/^[A-Z0-9_-]{1,64}$/', $q);
 
-echo "<title>D-Star Information Query Results Beta Version</title><body>";
-echo "This system accesses a hourly replicated dstar gateway database.";
-echo "<hr>";
-
-
-
-$pcname = trim($_POST["pcname"]);
-$referer = $_SERVER["HTTP_REFERER"];
-
-if ($pcname == "") {
-
-$pcname = trim($_GET["pcname"]);
-
-}
-
-
-if ($pcname != "") {
-
-if (preg_match("/^([A-Za-z0-9])*$/", $pcname))
-{
-
-	$pcname = strtoupper($pcname);
-
-	echo "Here is the top 10 records starting with: <font color=#0000ff>" . $pcname . "</font><br>";
-	
-	$dbh = pg_connect("host=localhost dbname=dstar_global user=postgres");
-
-	if (!$dbh) {
-     		echo "Error in connection: " . pg_last_error() ."<br>";
- 	}
-	else
-	{
-	
-		$sql = "select user_cs, pc_hostname from sync_mng where del_flg = 'f' and UPPER(pc_hostname) like '" . $pcname . "%' order by pc_hostname limit 10;";
-
- 		$result = pg_query($dbh, $sql);
- 		
-		if (!$result) {
-     			echo "Error in SQL query: " . pg_last_error() . "<br>";
-		 }       
-		else
-		{
-
-                        echo "<table cellspacing=0 cellpadding=0 border=1>";
-
-                        echo "<tr bgcolor=##4C7D7E>";
-                        echo "<td><font color=#ffffff><center>Registerd Users</center></font></td>"; 
-                        echo "</tr>";
-                        echo "<tr>";
-                        echo "<td>";
-
-			echo "<table width='100%' cellspacing=0 cellpadding=0 border=1>";
-			echo "<tr bgcolor=#000000>";
-			echo "<td><font color=#ffffff><center>User Callsign</center></font></td>";
-			echo "<td><font color=#ffffff><center>PC Name</center></font></td>";
-			echo "</tr>";
-
-			while ($row = pg_fetch_array($result)) {
-
-				echo "<tr bgcolor=#ffffff>";
-					
-				echo "<td valign='middle'><center><a href='index.php?callsign=" . $row[0] . "'>" . $row[0] . "</a></center></td>";                                           
-                                echo "<td valign='middle'><center>" . $row[1] . "</center></td>";
-				
-				echo "</tr>";
- 			}
-
-			echo "</table>";
-				 
-			echo "</td>";
-			echo "</tr>";
-
-			echo "</table>";
-
-		}
-
-		pg_free_result($result);       
-
-
-	}       
-
-	pg_close($dbh);
-	
-
-	
-} 
-else 
-{
-    echo "The name entered doesn't appear valid, only A-Z and 0-9 is allowed as valid input.";
-
-}
-
-echo "<hr>";
-}
-
-
-echo "Enter the pcname you want to search for.";
-echo "<form name='input' action='findCSfromName.php' method='post'>";
-echo "PC Name: <input type='text' name='pcname' />";
-echo "<input type='submit' value='Lookup' />";
-echo "</form>";
-echo "<BR><BR><BR>";
-echo "<font size=2 >";
-echo "Links of Interest:<br>";
-echo "<a href='http://www.dstarusers.org'>DstarUsers.org</a>";
-echo "<br>";
-echo "<a href='http://www.dstarinfo.com'>DstarInfo.com</a>";
-echo "<br>";
-echo "<a href='http://www.florida-dstar.info'>FloridaDstar.info</a>";
-echo "</font>";
-echo "<HR><font size=1 ><strong>Copyright 2010 - William Stillwell - KI4SWY</strong></font>";
-echo "<hr>";
-echo "<font size=1 >";
-echo "Revision History<br>";
-echo "09/26/2010 - Initial Release <br>";
-echo "</font>";
-echo "</body></html>";
-
-
+page_start($valid ? 'PC name ' . $q : 'PC name lookup', 'pcname');
 ?>
+<form class="lookup" method="get" action="/findCSfromName.php">
+  <label for="pcname">PC name (or the start of it)</label>
+  <div class="row">
+    <input id="pcname" name="pcname" value="<?= h($raw) ?>" maxlength="64" required
+           autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"
+           placeholder="e.g. SHACK-PC"<?= $raw === '' ? ' autofocus' : '' ?>>
+    <button type="submit">Look up</button>
+  </div>
+</form>
+<?php
+if ($raw === '') {
+    echo '<p class="intro">Find which callsign registered a terminal with a given PC name. '
+       . 'Enter the start of the name to see the first ' . PCNAME_LIMIT . " matches.</p>\n";
+} elseif (!$valid) {
+    message('error', 'Use only letters A–Z, digits 0–9, hyphens and underscores.');
+} else {
+    // Escape LIKE wildcards so "_" matches a literal underscore.
+    $prefix = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+    try {
+        $rows = db_rows(
+            "SELECT trim(user_cs) AS callsign, pc_hostname
+               FROM sync_mng
+              WHERE NOT del_flg AND upper(pc_hostname) LIKE \$1 ESCAPE '\\'
+              ORDER BY pc_hostname, user_cs
+              LIMIT " . PCNAME_LIMIT,
+            [$prefix]
+        );
+    } catch (RuntimeException $e) {
+        error_log('dstarquery findCSfromName.php: ' . $e->getMessage());
+        message('error', 'The database isn’t answering right now (it may be mid-update). Please try again in a minute.');
+        page_end();
+        exit;
+    }
 
+    if (!$rows) {
+        message('empty', 'No PC names start with <strong>' . h($q) . '</strong>.');
+    } else {
+        $more = count($rows) === PCNAME_LIMIT ? ' (first ' . PCNAME_LIMIT . ' shown; type more of the name to narrow it down)' : '';
+        ?>
+<section class="card">
+  <h3>PC names starting with <?= h($q) ?></h3>
+  <p class="hint"><?= count($rows) ?> found<?= h($more) ?></p>
+  <div class="scroll"><table>
+    <thead><tr><th>PC name</th><th>Callsign</th></tr></thead>
+    <tbody>
+<?php foreach ($rows as $r): ?>
+      <tr>
+        <td><?= h($r['pc_hostname']) ?></td>
+        <td class="cs"><a href="/index.php?callsign=<?= h(rawurlencode($r['callsign'])) ?>"><?= h($r['callsign']) ?></a></td>
+      </tr>
+<?php endforeach; ?>
+    </tbody>
+  </table></div>
+</section>
+<?php
+    }
+}
 
+page_end();

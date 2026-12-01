@@ -6,6 +6,18 @@ Callsign ↔ registered-terminal and PC-name lookup for the D*STAR network, fed 
 See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits together and what needs fixing, and
 [docs/DEPLOY.md](docs/DEPLOY.md) for how pushes to `main` reach the server.
 
+## Editing the banner and revision history
+
+Both are plain text files. Edit them on GitHub: open the file, click the pencil icon, change it, then
+**Commit changes**. The site updates about a minute later, and works from a phone too.
+
+- **Banner:** [`server/public_html/content/notice.txt`](server/public_html/content/notice.txt). Whatever
+  isn't a `#` comment line shows in a yellow box at the top of every page; leave it empty to hide it.
+- **Revision history:** [`server/public_html/content/history.txt`](server/public_html/content/history.txt).
+  Add a line at the top, like `12/24/2026 - What changed.`
+
+A red "data may be out of date" banner also appears by itself when no gateway update has arrived for 2 hours.
+
 ## Layout
 
 | Path | Installed to | Runs on |
