@@ -10,7 +10,7 @@ clear diffs. See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits toge
 | Path | Installed to | Runs on |
 |---|---|---|
 | `server/public_html/` | `/home/query/public_html/` | query server |
-| `server/backup/dbrestore` | `/backup/dbrestore` | query server (root cron) |
+| `server/sbin/dbrestore` | `/usr/local/sbin/dbrestore` (root:root, 700) | query server (root cron) |
 | `server/cron/root.crontab` | root's crontab | query server |
 | `server/nginx/` | `/etc/nginx/` (`nginx.conf`, `default.d/php.conf`, `conf.d/php-fpm.conf`) | query server |
 | `server/postgres/pg_hba.conf` | `/var/lib/pgsql/data/pg_hba.conf` | query server |
@@ -20,10 +20,23 @@ clear diffs. See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits toge
 
 `server/` is deployed only to the query server and `sender/` only to the gateways. `dbrestore` never goes to a gateway.
 
-## Planned next steps
+## Roadmap
 
-1. Fix the critical and high findings in `docs/INVENTORY.md`.
-2. Redo the feed: per-sender upload folders, atomic uploads, only the 3 needed tables, restore into a staging
-   database and then switch over, so a second gateway can feed in for redundancy.
-3. Set up automatic deploys from GitHub to the server.
-4. Move to supported versions (OS, PHP, PostgreSQL), add HTTPS and a new design.
+1. **Patch the current server.** `dnf update` and reboot. It has had no updates since June 2022.
+2. **Deploy from GitHub.** A push to `main` updates the server.
+3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS.
+4. **Security fixes** from `docs/INVENTORY.md`: a read-only DB user for the site, no PHP `include` of
+   uploaded files, escaped output, and a protected or removed `/admins/`.
+5. **New feed, tested on WD5TR first.** Per-sender upload folders, atomic uploads, only the 3 needed tables,
+   and a restore into staging followed by a switch-over. The legacy kf5bsz path keeps running unchanged until
+   the new one has proven itself. Then kf5bsz moves over.
+6. **New design.**
+7. **Build a fresh server from this repo's instructions** (EL10), switch DNS, and retire this one.
+   This also proves anyone can run their own copy.
+
+### Before making the repo public (1.0)
+
+- Publish with a fresh, squashed history (or scrub it with `git filter-repo`). `docs/INVENTORY.md` in the
+  current history contains this server's IP and its security findings.
+- Check the history for hostnames, keys and passwords (none today).
+- Add a LICENSE and a setup guide for people running their own copy.

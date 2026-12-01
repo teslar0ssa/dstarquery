@@ -1,2 +1,2 @@
 # root crontab on query.ke5bms.com (crontab -l -u root)
-15,45 * * * * /backup/dbrestore
+15,45 * * * * /usr/local/sbin/dbrestore

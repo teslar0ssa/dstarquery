@@ -9,7 +9,7 @@ is an exact copy of what was running then. Nothing has been changed yet.
  Gateway "kf5bsz" (ICOM, dstar_global DB)            query.ke5bms.com (CentOS Stream 9)
  ───────────────────────────────────────            ─────────────────────────────────────
  root cron :00 and :30                               root cron :15 and :45
-   /dstar/tools/dbbackup                               /backup/dbrestore
+   /dstar/tools/dbbackup                               /usr/local/sbin/dbrestore  (was /backup/dbrestore)
      pg_dump -Ft dstar_global  (whole DB, ~64 MB)        if /backup/tmp/backup.tmp exists:
      write backup.tmp (flag) + backup.ts (time)            delete flag
      scp ×3 as kf5bsz@query ──────────────────────►        copy backup.ts → public_html/
@@ -72,9 +72,11 @@ The database (`db/dstar_global.schema.sql`, schema only):
 
 ## Findings, most serious first
 
-1. **Critical: root runs a script that the feed account can edit.** `/backup` and `/backup/dbrestore` are owned by
-   `kf5bsz`, and root's crontab runs `/backup/dbrestore` every 30 minutes. Anyone holding the gateway's root
-   key, or anyone who compromises the gateway, can edit that script and become root on this server within 30 minutes.
+1. **Critical (FIXED 2026-12-01): root ran a script that the feed account could edit.** `/backup` and
+   `/backup/dbrestore` were owned by `kf5bsz`, and root's crontab ran `/backup/dbrestore` every 30 minutes, so
+   anyone holding the gateway's root key could become root here. The fix: the script moved to
+   `/usr/local/sbin/dbrestore` (root:root, 700), root's cron now calls that path, and `/backup` is owned by root.
+   `kf5bsz` still owns `/backup/tmp`, where uploads land.
 2. **High: the website connects as the database superuser with no password.** `pg_hba.conf` trusts every local
    connection, and the PHP pages connect as `postgres`. Any PHP bug gives an attacker full control of the
    database and a shell as `postgres` (via `COPY … PROGRAM`).
@@ -83,8 +85,9 @@ The database (`db/dstar_global.schema.sql`, schema only):
 4. **Medium: personal data is copied with no need for it.** The full dump brings over `unsync_user_mng`
    (e-mail addresses and password hashes) and users' PC IP addresses (`sync_mng.pc_ipaddr`). The site needs only
    `sync_mng`, `sync_rip` and `sync_gip`, and not their IP columns.
-5. **Medium: everything is out of support and unpatched since June 2022.** PHP 8.0 reached end of life in Nov 2023,
-   PostgreSQL 13 on 2025-11-13, and CentOS Stream 9 reaches it on 2027-05-31.
+5. **Medium: no updates since June 2022.** Upstream support for PHP 8.0 (Nov 2023) and PostgreSQL 13
+   (2025-11-13) has ended, but EL9 ships PHP 8.0, PostgreSQL 13 and nginx 1.20 as full-life application streams
+   with backported fixes. A `dnf update` brings them current until CentOS Stream 9 itself ends on 2027-05-31.
 6. **Medium: output isn't escaped (XSS).** Database values such as `pc_hostname` and data from callook.info are
    echoed into the HTML as-is. SQL is built by joining strings. User input is restricted to `A-Z0-9` by a regex,
    so I found no direct SQL injection, but `termcount()` joins values read from the database straight into a query.
