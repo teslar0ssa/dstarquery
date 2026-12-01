@@ -1,0 +1,43 @@
+# Revision history, shown (collapsed) at the bottom of every page. Newest first.
+#
+# To add an entry: edit this file on GitHub (pencil icon), add a line just below these
+# comments, and "Commit changes". The site updates about a minute later.
+#
+#  - One entry per line, e.g.  12/01/2026 - What changed.
+#  - Lines starting with # are ignored. Web addresses become links automatically.
+#  - A line like  == Some title ==  starts a separately collapsed section below it.
+#
+12/01/2026 - Moved to GitHub with automatic deploys. HTTPS. Pages rebuilt: phone-friendly, dark mode, safer database access.
+06/07/2022 - Moved to another new host, same specs, better Internet, lower price.
+02/20/2022 - Moved to new host, CentOS Stream, 2GB/30GB, and nginx
+07/15/2018 - Moved to CentOS 7 with 2GB/30GB.
+12/20/2015 - Changed dsgw source server
+09/05/2015 - Moved to new cloud server. 2GB/25GB.
+09/17/2013 - Moved to Rackspace.com cloud host. 512MB/20GB.
+11/13/2012 - Got the replacement for the bad 1GB DIMM back from Kingston, we're at 2GB now. Woo!
+10/22/2012 - Searcing now polls individual and club call data based on call type via callook.info.
+10/20/2012 - Searching now polls basic info about callsign from callook.info.
+10/19/2012 - Site moved to permanent location. query.ke5bms.com and query.ki4swy.org will get you here.
+10/18/2012 - Site moved to KE5BMS's server. Thanks to KI4SWY for hosting this, I hope to keep it alive!
+
+== KI4SWY's revision history ==
+10/10/2012 - With the lack of traffic, and continued electric cost, a decission was made
+../../.... - shut down this service, and finalize the dismantle of my d-star gw server.
+05/01/2012 - Someone keeps trying to hack my gw firewall, and it locks up... Please stop
+05/01/2012 - I am upgrading everything over the next few weeks..
+05/01/2012 - See me at Dayton, OH :P
+07/29/2011 - John Hays noted Spelling Error in Registered
+04/01/2011 - Lightning hit my ICOM AH-1 Long Wire
+04/01/2011 - Transversing the Control & Coax connections
+04/01/2011 - Into my workshop, Lightning did not go past the
+04/01/2011 - Coax feed polyphaser, however, lightning jumped
+04/01/2011 - from the unplugged control cable to the user
+04/01/2011 - side of the ethernet feed, taking out my 24 port poe
+04/01/2011 - ethernet switch and my D-Star Routerboard.
+12/24/2010 - Updated PostgresSQL to v8.4.4.
+12/06/2010 - Fixed spelling error as KD4EFM was complaining..
+09/26/2010 - Initial Release (PC name lookup)
+??/??/2010 - Added links to Other websites..
+10/06/2009 - Fixed some html errors, added some color...
+10/06/2009 - Callsign can now have leading & tailing spaces..
+07/31/2009 - Initial Release.
