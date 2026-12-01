@@ -37,7 +37,6 @@ SYSTEM_FILES=(
   "server/nginx/conf.d-php-fpm.conf|/etc/nginx/conf.d/php-fpm.conf|root:root|644"
   "server/sbin/dstarquery-import|/usr/local/sbin/dstarquery-import|root:root|700"
   "server/sbin/dstarquery-feed-accounts|/usr/local/sbin/dstarquery-feed-accounts|root:root|700"
-  "server/feed/senders.conf|/etc/dstarquery/feed-senders.conf|root:root|644"
   "server/ssh/60-dstarquery-feed.conf|/etc/ssh/sshd_config.d/60-dstarquery-feed.conf|root:root|600"
   "server/postgres/pg_hba.conf|/var/lib/pgsql/data/pg_hba.conf|postgres:postgres|600"
   "deploy/dstarquery-deploy|/usr/local/sbin/dstarquery-deploy|root:root|700"

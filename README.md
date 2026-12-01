@@ -36,7 +36,7 @@ system's setting, and a click is remembered in that browser.
 | `server/public_html/` | `/home/query/public_html/` | query server |
 | `server/sbin/dstarquery-import` | `/usr/local/sbin/dstarquery-import` (root:root, 700) | query server (root cron, every 2 min) |
 | `server/sbin/dstarquery-feed-accounts` | `/usr/local/sbin/dstarquery-feed-accounts` | query server (root cron, hourly) |
-| `server/feed/senders.conf` | `/etc/dstarquery/feed-senders.conf`: which gateways may upload | query server |
+| `server/feed/senders.conf.example` | format for `/etc/dstarquery/feed-senders.conf` (which gateways may upload; kept only on the server) | query server |
 | `server/ssh/60-dstarquery-feed.conf` | `/etc/ssh/sshd_config.d/`: SFTP-only upload accounts | query server |
 | `server/cron/root.crontab` | root's crontab | query server |
 | `server/nginx/` | `/etc/nginx/` (`nginx.conf`, `default.d/php.conf`, `conf.d/php-fpm.conf`) | query server |
@@ -68,5 +68,7 @@ for how gateway data reaches the site.
 
 - Publish with a fresh, squashed history (or scrub it with `git filter-repo`). `docs/INVENTORY.md` in the
   current history contains this server's IP and its security findings.
-- Check the history for hostnames, keys and passwords (none today).
+- Check the history for hostnames, keys and passwords. Known: an early commit had a home hostname in two
+  example lines, and `docs/INVENTORY.md` has the query server's IP. A fresh squashed history drops both.
+- Site-specific settings stay out of git: `/etc/dstarquery/feed-senders.conf` lives only on the server.
 - Add a setup guide for people running their own copy. (The LICENSE, MIT, is already in place.)

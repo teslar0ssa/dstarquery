@@ -94,8 +94,9 @@ say "Dry run (export only, nothing sent)"
 cat <<EOF
 
 ==> Done. Last step: register this gateway on the query server.
-    Add this line to server/feed/senders.conf in the repo (replace <home-hostname> with the
-    hostname or IP your uploads come from, e.g. home.example.net), or send it to Claude:
+    Add this line to /etc/dstarquery/feed-senders.conf ON THE QUERY SERVER (not in the repo),
+    replacing <home-hostname> with the hostname or IP your uploads come from, then run
+    sudo /usr/local/sbin/dstarquery-feed-accounts there:
 
 $NAME  <home-hostname>  $(cat "$KEY.pub")
 
