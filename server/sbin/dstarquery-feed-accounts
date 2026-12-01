@@ -1,0 +1,95 @@
+#!/bin/bash
+# dstarquery-feed-accounts - create and update the gateways' upload accounts on the query server.
+#
+# Installed as /usr/local/sbin/dstarquery-feed-accounts (root:root, 700). Runs hourly from root's cron,
+# and can be run by hand after changing /etc/dstarquery/feed-senders.conf. Safe to run any time.
+#
+# For each gateway listed in feed-senders.conf (see server/feed/senders.conf in git):
+#   - account feed-<name> in group dsqfeed: no password, no shell (sshd's dstarquery-feed drop-in
+#     limits it to SFTP inside /srv/dstarquery-feed/feed-<name>/incoming)
+#   - /etc/ssh/dstarquery-feed/feed-<name>.keys: its public key, allowed only from the addresses its
+#     hostname resolves to right now (so a changed home IP is picked up within the hour)
+# Gateways removed from the file get an empty key file: they can no longer log in (data is kept).
+# Logs: journalctl -t dstarquery-feed-accounts
+
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+CONF=/etc/dstarquery/feed-senders.conf
+FEED_ROOT=/srv/dstarquery-feed
+KEYDIR=/etc/ssh/dstarquery-feed
+GROUP=dsqfeed
+
+log() { logger -t dstarquery-feed-accounts -- "$*"; [ -t 1 ] && echo "$*"; return 0; }
+die() { log "ERROR: $*"; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "must run as root"
+[ -r "$CONF" ] || die "$CONF not found"
+
+getent group "$GROUP" >/dev/null || { groupadd -r "$GROUP" && log "created group $GROUP"; }
+install -d -m 755 -o root -g root "$FEED_ROOT" "$KEYDIR"
+
+is_ip() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ || "$1" =~ ^[0-9A-Fa-f:]+:[0-9A-Fa-f:]*(/[0-9]{1,3})?$ ]]; }
+
+declare -A listed=()
+n=0
+while read -r name from ktype kdata kcomment; do
+  [[ -z "${name:-}" || "$name" == \#* ]] && continue
+  n=$((n + 1))
+  if ! [[ "$name" =~ ^[a-z0-9]{2,16}$ ]]; then log "line $n: bad gateway name '$name'; skipped"; continue; fi
+  if ! [[ "${ktype:-}" =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)$ && "${kdata:-}" =~ ^[A-Za-z0-9+/=]{40,}$ ]]; then
+    log "$name: missing or malformed public key; skipped"; continue
+  fi
+  user="feed-$name"
+  listed[$user]=1
+
+  if ! id "$user" >/dev/null 2>&1; then
+    if ! useradd --system --no-create-home --home-dir "$FEED_ROOT/$user" --shell /sbin/nologin \
+                 --gid "$GROUP" --comment "dstarquery upload for $name" "$user"; then
+      log "$name: could not create account $user; skipped"; continue
+    fi
+    log "created account $user"
+  fi
+  usermod -p '*' "$user" 2>/dev/null   # no password can ever match; not "locked" (keys still work)
+
+  # Chroot must be root-owned and not writable by the account; incoming/ is where it uploads.
+  install -d -m 755 -o root -g root "$FEED_ROOT/$user"
+  install -d -m 750 -o "$user" -g "$GROUP" "$FEED_ROOT/$user/incoming"
+
+  # Allowed source addresses.
+  opts="restrict"
+  if [ "${from:-}" != any ]; then
+    addrs=()
+    for h in ${from//,/ }; do
+      if is_ip "$h"; then
+        addrs+=("$h")
+      else
+        while read -r a; do addrs+=("$a"); done < <(getent ahosts "$h" 2>/dev/null | awk '{print $1}' | sort -u)
+      fi
+    done
+    if [ "${#addrs[@]}" -eq 0 ]; then
+      log "$name: could not resolve '$from'; keeping its current key file unchanged"
+      continue
+    fi
+    opts="restrict,from=\"$(IFS=,; echo "${addrs[*]}")\""
+  fi
+
+  keyfile="$KEYDIR/$user.keys"
+  new="$opts $ktype $kdata ${kcomment:-}"
+  if [ "$(cat "$keyfile" 2>/dev/null)" != "$new" ]; then
+    printf '%s\n' "$new" > "$keyfile.tmp" && chmod 644 "$keyfile.tmp" && mv -f "$keyfile.tmp" "$keyfile"
+    log "$name: key file updated (${opts#restrict,})"
+  fi
+  command -v restorecon >/dev/null && restorecon -RF "$KEYDIR" "$FEED_ROOT/$user" 2>/dev/null
+done < "$CONF"
+
+# Gateways no longer listed: disable their keys, keep their account and files.
+for keyfile in "$KEYDIR"/feed-*.keys; do
+  [ -e "$keyfile" ] || continue
+  user=$(basename "$keyfile" .keys)
+  if [ -z "${listed[$user]:-}" ] && [ -s "$keyfile" ]; then
+    : > "$keyfile"
+    log "$user: no longer in $CONF; its key is disabled"
+  fi
+done
+exit 0

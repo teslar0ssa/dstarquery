@@ -14,7 +14,7 @@
 #        sudo /usr/local/sbin/dstarquery-deploy --rollback RELEASE          web files only
 #
 # GitHub can only change web files. Anything that runs as root or configures a
-# service (nginx, cron, dbrestore, pg_hba, sudoers, this script) is only applied
+# service (nginx, sshd, cron, the feed importer, pg_hba, sudoers, this script) is only applied
 # by an admin with --apply-system, after reviewing the diff.
 
 set -euo pipefail
@@ -35,7 +35,10 @@ SYSTEM_FILES=(
   "server/nginx/nginx.conf|/etc/nginx/nginx.conf|root:root|644"
   "server/nginx/default.d-php.conf|/etc/nginx/default.d/php.conf|root:root|644"
   "server/nginx/conf.d-php-fpm.conf|/etc/nginx/conf.d/php-fpm.conf|root:root|644"
-  "server/sbin/dbrestore|/usr/local/sbin/dbrestore|root:root|700"
+  "server/sbin/dstarquery-import|/usr/local/sbin/dstarquery-import|root:root|700"
+  "server/sbin/dstarquery-feed-accounts|/usr/local/sbin/dstarquery-feed-accounts|root:root|700"
+  "server/feed/senders.conf|/etc/dstarquery/feed-senders.conf|root:root|644"
+  "server/ssh/60-dstarquery-feed.conf|/etc/ssh/sshd_config.d/60-dstarquery-feed.conf|root:root|600"
   "server/postgres/pg_hba.conf|/var/lib/pgsql/data/pg_hba.conf|postgres:postgres|600"
   "deploy/dstarquery-deploy|/usr/local/sbin/dstarquery-deploy|root:root|700"
   "deploy/sudoers-dstarquery-deploy|/etc/sudoers.d/dstarquery-deploy|root:root|440"
@@ -107,6 +110,12 @@ health_check() {
   done
   log "health check: $why"
   return 1
+}
+
+# Effective sshd settings for the admin running this (or root): must not change with feed drop-ins.
+admin_ssh_settings() {
+  sshd -T -C "user=${SUDO_USER:-root},host=localhost,addr=127.0.0.1" 2>/dev/null |
+    grep -E '^(authorizedkeysfile|forcecommand|chrootdirectory|permitrootlogin|passwordauthentication|allowtcpforwarding|port) ' | sort
 }
 
 # "systemctl reload nginx" returns before nginx has switched to the new config.
@@ -204,8 +213,8 @@ report_system_drift() {
 }
 
 apply_system() {
-  local id="${1:-}" rel bk entry src dst own mode ans f pg_changed=0
-  local -a nginx_files=()
+  local id="${1:-}" rel bk entry src dst own mode ans f pg_changed=0 ssh_before=""
+  local -a nginx_files=() ssh_files=()
   [ -n "$id" ] || id=$(current_release)
   [ -n "$id" ] && [ -d "$RELEASES/$id" ] || die "no such release: ${id:-<nothing deployed yet>}"
   rel="$RELEASES/$id"
@@ -227,6 +236,7 @@ apply_system() {
     esac
   done
 
+  ssh_before=$(admin_ssh_settings)
   bk="$BASE/backups/$(date +%Y%m%d-%H%M%S)"
   install -d -m 700 "$bk"
   for entry in "${CHANGED[@]}"; do
@@ -240,13 +250,26 @@ apply_system() {
     if [ -e "$dst" ]; then cp -a --parents "$dst" "$bk/"; fi
     case "$dst" in
       */nginx/*)     nginx_files+=("$dst") ;;
+      */sshd_config.d/*) ssh_files+=("$dst") ;;
       */pg_hba.conf) pg_changed=1 ;;
     esac
-    install -o "${own%%:*}" -g "${own##*:}" -m "$mode" "$rel/$src" "$dst"
+    install -D -o "${own%%:*}" -g "${own##*:}" -m "$mode" "$rel/$src" "$dst"
     if have restorecon; then restorecon "$dst"; fi
     log "installed $dst"
   done
 
+  if [ "${#ssh_files[@]}" -gt 0 ]; then
+    # sshd must accept the config, and admins' effective login settings must not change.
+    if ! sshd -t || [ "$(admin_ssh_settings)" != "$ssh_before" ]; then
+      log "sshd config test FAILED or admin login settings would change; putting the previous files back"
+      for f in "${ssh_files[@]}"; do
+        if [ -e "$bk$f" ]; then cp -a "$bk$f" "$f"; else rm -f "$f"; fi
+      done
+      die "sshd changes undone; sshd was not reloaded (other changes above were applied)"
+    fi
+    systemctl reload sshd
+    log "reloaded sshd (admin login settings unchanged)"
+  fi
   if [ "${#nginx_files[@]}" -gt 0 ]; then
     if ! nginx -t; then
       log "nginx config test FAILED; putting the previous nginx files back"
