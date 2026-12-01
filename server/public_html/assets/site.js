@@ -108,9 +108,32 @@
     }
     if (panelButton && panel) {
       panelButton.hidden = false;
+      // "New look" banner: shown until dismissed or until the settings are opened once.
+      var hint = document.getElementById('display-hint');
+      var hintSeen = function () {
+        try { return localStorage.getItem('display-hint') === 'seen'; } catch (e) { return false; }
+      };
+      var hideHint = function () {
+        try { localStorage.setItem('display-hint', 'seen'); } catch (e) { /* storage blocked */ }
+        if (hint) { hint.hidden = true; }
+        panelButton.classList.remove('has-hint');
+      };
+      if (hint && !hintSeen()) {
+        hint.hidden = false;
+        panelButton.classList.add('has-hint');
+        document.getElementById('display-hint-close').addEventListener('click', hideHint);
+        document.getElementById('display-hint-show').addEventListener('click', function () {
+          hideHint();
+          setOpen(true);
+          var first = panel.querySelector('input:checked') || panel.querySelector('input');
+          if (first) { first.focus(); }
+          panel.scrollIntoView({ block: 'nearest' });
+        });
+      }
       var setOpen = function (open) {
         panel.hidden = !open;
         panelButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && hint && !hint.hidden) { hideHint(); }
       };
       panelButton.addEventListener('click', function () { setOpen(panel.hidden); });
       panel.addEventListener('keydown', function (e) {

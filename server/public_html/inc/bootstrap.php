@@ -20,6 +20,10 @@ const FEED_DEFAULT_INTERVAL = 30;
 const CONTENT_DIR      = __DIR__ . '/../content';          // notice.txt, history.txt (edit on GitHub)
 const CALLOOK_TIMEOUT  = 3;                                // seconds
 
+// "New look" banner pointing at the display settings button: shown (with JavaScript) until the visitor
+// dismisses it or opens the settings, and not at all after this date.
+const DISPLAY_HINT_UNTIL = '2027-03-01';
+
 // Display settings offered in the header (site.js saves the visitor's choices in their browser).
 const DISPLAY_SETTINGS = [
     'look'    => ['Look', ['console' => 'Console', 'clean' => 'Clean']],

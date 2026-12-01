@@ -156,6 +156,23 @@ header nav a[aria-current="page"] { color: var(--text); border-bottom-color: var
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .display-panel .note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8rem; }
 
+/* "New look" banner pointing at the settings button (site.js shows it until dismissed) */
+.display-hint { background: var(--notice-bg); border-bottom: 1px solid var(--notice-border); color: var(--notice-text); }
+.display-hint p { margin: 0 auto; padding-block: .6rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; font-size: .9rem; }
+.display-hint p > span:first-child { flex: 1 1 24rem; }
+.inline-icon { width: 1.05em; height: 1.05em; vertical-align: -.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.display-hint .actions { display: flex; gap: .5rem; }
+.display-hint button {
+  min-height: 2.5rem; padding: 0 1rem; border-radius: var(--radius); cursor: pointer; font: inherit; font-weight: 700;
+  border: 1px solid var(--button); background: var(--button); color: var(--button-text);
+}
+.display-hint button.quiet { background: transparent; color: inherit; border-color: var(--notice-border); font-weight: 400; }
+.icon-btn { position: relative; }
+.icon-btn.has-hint::after {
+  content: ""; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--surface);
+}
+
 /* Feed status strip */
 .status { background: var(--raised); border-bottom: 1px solid var(--rule); }
 .status p { margin: 0 auto; padding-block: .55rem; font-size: .82rem; color: var(--muted); font-family: var(--mono); }
