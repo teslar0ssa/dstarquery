@@ -9,7 +9,7 @@
      manifest: sender, export time, rows, sha256
      <gw>-<time>.tar.gz  ──── SFTP ──── put .part, rename ──►  incoming/
                                                     cron */2  /usr/local/sbin/dstarquery-import
-                                                      newest upload per gateway → checks → freshest data wins
+                                                      newest upload per gateway → checks → preferred current data wins
                                                       load new tables → verify → swap in one transaction
                                                       public.feed_status → health dot + "Gateway feeds" footer
  KF5BSZ (legacy, until migrated):
@@ -35,10 +35,16 @@ hashes), no gateway list. A bundle is about 3–4 MB, compared with the 64 MB fu
   is rejected.
 - Rejected outright: anything but the three files, links, bad checksums, fewer than 1,000 terminals, an export
   time in the future or over 30 days old, or data timestamps in the future.
-- "Freshest" means the newest `last_mod_time` in the data, so a gateway whose sync has stalled can't override
-  one that is current, even if it exports more recently.
-- Newer than the site's data: imported and swapped in (about 1 second; lookups just wait a moment, never fail).
-  The same data: recorded as confirming the site is current, which keeps the health dot green. Older: ignored.
+- How recent a gateway's data is means its newest `last_mod_time`, so a gateway whose sync has stalled
+  looks old even if it keeps exporting.
+- **Preference:** gateways are ranked by their order in `/etc/dstarquery/feed-senders.conf` (first = primary).
+  KF5BSZ's legacy dumps rank last. Data within 20 minutes of the freshest any gateway has is "current", and
+  among current data the most preferred gateway wins. So WD5TR stays live through normal timing
+  differences. A backup takes over only when the primary falls more than 20 minutes behind or goes quiet,
+  and the primary takes back over as soon as it's current again.
+- Importing means loading new tables and swapping them in (about 1 second; lookups just wait a moment,
+  never fail). Same data as the site shows: recorded as confirming the site is current, which keeps the
+  health dot green. Otherwise the upload is recorded as older, or as newer-but-not-preferred, and not used.
 - If a gateway stops sending, the others keep the site updating. The footer shows when each gateway last sent.
 
 Every outcome is in `public.feed_status` and the journal:

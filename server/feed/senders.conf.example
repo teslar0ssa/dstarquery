@@ -4,7 +4,9 @@
 # connect from (often a home connection). Create it once from this example:
 #   sudo install -D -m 644 server/feed/senders.conf.example /etc/dstarquery/feed-senders.conf
 #
-# Gateways allowed to upload data. One line per gateway:
+# Gateways allowed to upload data, in order of preference: the first is the primary. Its data stays live
+# while it's within 20 minutes of the freshest any gateway has; the next takes over if it falls behind.
+# One line per gateway:
 #   <name>  <allowed-from>  <public key (type, key, comment)>
 #
 #   name          lower-case gateway name; its upload account is feed-<name>
