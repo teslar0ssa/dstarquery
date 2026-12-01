@@ -1,0 +1,4 @@
+# Everything here runs on Linux. Keep LF line endings in every checkout,
+# including on Windows (where Git would otherwise convert to CRLF and break the scripts).
+* text=auto eol=lf
+*.ico binary
