@@ -16,7 +16,14 @@ Both are plain text files. Edit them on GitHub: open the file, click the pencil 
 - **Revision history:** [`server/public_html/content/history.txt`](server/public_html/content/history.txt).
   Add a line at the top, like `12/24/2026 - What changed.`
 
-A red "data may be out of date" banner also appears by itself when no gateway update has arrived for 2 hours.
+Next to "Database updated" a dot shows feed health. Gateways send every 30 minutes:
+🟢 **Up to date** means the last good restore was within 35 minutes; 🟡 **Delayed** means one or two
+syncs were missed (up to 95 minutes); 🔴 **Out of date** means three or more were missed, and a red
+"data may be out of date" banner also appears. The thresholds are `FEED_LATE_AFTER` and
+`FEED_STALE_AFTER` in `server/public_html/inc/bootstrap.php`.
+
+A sun/moon button in the header switches between light and dark mode. Visitors start with their
+system's setting, and a click is remembered in that browser.
 
 ## Layout
 

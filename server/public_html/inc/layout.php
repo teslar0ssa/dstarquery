@@ -30,9 +30,23 @@ function human_age(int $seconds): string
     return round($seconds / 86400) . ' days ago';
 }
 
+/** Feed health from the age of the last good restore: [css class, label]. */
+function feed_health(?int $age): array
+{
+    if ($age === null)            { return ['unknown', 'Status unknown']; }
+    if ($age <= FEED_LATE_AFTER)  { return ['ok', 'Up to date']; }
+    if ($age <= FEED_STALE_AFTER) { return ['late', 'Delayed']; }
+    return ['stale', 'Out of date'];
+}
+
+/** Asset URL with a version stamp, so browsers pick up changes right away. */
+function asset(string $path): string
+{
+    return $path . '?v=' . (@filemtime(__DIR__ . '/..' . $path) ?: 1);
+}
+
 function page_start(string $title, string $active): void
 {
-    $css   = '/assets/site.css?v=' . (@filemtime(__DIR__ . '/../assets/site.css') ?: 1);
     $feed  = feed_status();
     $nav   = [
         'callsign' => ['/index.php', 'Callsign lookup'],
@@ -47,19 +61,26 @@ function page_start(string $title, string $active): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title><?= h($full) ?></title>
-<link rel="stylesheet" href="<?= h($css) ?>">
+<script src="<?= h(asset('/assets/theme.js')) ?>"></script>
+<link rel="stylesheet" href="<?= h(asset('/assets/site.css')) ?>">
 <link rel="icon" href="/favicon.ico">
 </head>
 <body>
 <header class="site">
   <div class="wrap">
-    <a class="brand" href="/index.php"><?= h(SITE_NAME) ?></a>
-    <span class="byline">KI4SWY / KE5BMS</span>
+    <div class="title">
+      <a class="brand" href="/index.php"><?= h(SITE_NAME) ?></a>
+      <span class="byline">KI4SWY / KE5BMS</span>
+    </div>
     <nav>
 <?php foreach ($nav as $key => [$href, $label]): ?>
       <a href="<?= h($href) ?>"<?= $key === $active ? ' aria-current="page"' : '' ?>><?= h($label) ?></a>
 <?php endforeach; ?>
     </nav>
+    <button type="button" id="theme-toggle" class="theme-toggle" hidden aria-label="Switch to dark mode" title="Switch to dark mode">
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+    </button>
   </div>
 </header>
 <main class="wrap">
@@ -73,7 +94,9 @@ function page_start(string $title, string $active): void
            . 'The last update from the gateway arrived ' . h(human_age($feed['age'])) . ".</p></aside>\n";
     }
     if ($feed['when'] !== '') {
-        echo '<p class="feed">Database updated <time>' . h($feed['when']) . '</time>'
+        [$level, $label] = feed_health($feed['age']);
+        echo '<p class="feed"><span class="health ' . h($level) . '"><span class="dot" aria-hidden="true"></span>'
+           . h($label) . '</span> Database updated <time>' . h($feed['when']) . '</time>'
            . ($feed['from'] !== '' ? ' from ' . h($feed['from']) : '')
            . ($feed['age'] !== null ? ' (' . h(human_age($feed['age'])) . ')' : '')
            . "</p>\n";
