@@ -9,7 +9,12 @@ const SITE_URL         = 'https://query.ke5bms.com';
 // socket with peer authentication: no password exists or is stored anywhere.
 const DB_DSN           = 'host=/var/run/postgresql dbname=dstar_global user=apache connect_timeout=5';
 const FEED_TS_FILE     = __DIR__ . '/../backup.ts';      // written by dbrestore after each good restore
-const FEED_STALE_AFTER = 2 * 3600;                         // seconds before the "may be out of date" banner
+// Feed health. Gateways send every 30 minutes, so:
+//   green  "Up to date"   last good restore within FEED_LATE_AFTER    (nothing missed)
+//   yellow "Delayed"      up to FEED_STALE_AFTER                      (one or two syncs missed)
+//   red    "Out of date"  beyond FEED_STALE_AFTER, plus a warning banner (three or more missed)
+const FEED_LATE_AFTER  = 35 * 60;
+const FEED_STALE_AFTER = 95 * 60;
 const CONTENT_DIR      = __DIR__ . '/../content';          // notice.txt, history.txt (edit on GitHub)
 const CALLOOK_TIMEOUT  = 3;                                // seconds
 
@@ -19,7 +24,7 @@ require __DIR__ . '/callook.php';
 require __DIR__ . '/layout.php';
 
 header('Content-Type: text/html; charset=utf-8');
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; "
+header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
      . "form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 
 /** Escape text for HTML. */
