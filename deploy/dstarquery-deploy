@@ -9,9 +9,9 @@
 #      If the check fails, it puts the previous web files back.
 #
 #   2. By an admin on the server:
-#        sudo dstarquery-deploy --status
-#        sudo dstarquery-deploy --apply-system [RELEASE]   review + apply system files
-#        sudo dstarquery-deploy --rollback RELEASE          web files only
+#        sudo /usr/local/sbin/dstarquery-deploy --status
+#        sudo /usr/local/sbin/dstarquery-deploy --apply-system [RELEASE]   review + apply system files
+#        sudo /usr/local/sbin/dstarquery-deploy --rollback RELEASE          web files only
 #
 # GitHub can only change web files. Anything that runs as root or configures a
 # service (nginx, cron, dbrestore, pg_hba, sudoers, this script) is only applied
@@ -194,7 +194,7 @@ report_system_drift() {
   else
     log "  ${#CHANGED[@]} system file(s) differ and were NOT changed."
     log "  To review and apply them, an admin runs on the server:"
-    log "    sudo dstarquery-deploy --apply-system $1"
+    log "    sudo /usr/local/sbin/dstarquery-deploy --apply-system $1"
   fi
 }
 

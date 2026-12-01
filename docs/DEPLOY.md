@@ -18,7 +18,7 @@ push to main ──► GitHub Actions: php -l + shellcheck ──► package ser
 ```
 
 **GitHub can only change web files.** System files run as root or configure services, so they only change
-when an admin on the server runs `sudo dstarquery-deploy --apply-system`, reviews the diff and answers `y`.
+when an admin on the server runs `sudo /usr/local/sbin/dstarquery-deploy --apply-system`, reviews the diff and answers `y`.
 The GitHub key can't open a shell, run any other command, pass options or forward ports. The `deploy` user
 can't log in with a password or use sudo for anything else.
 
@@ -55,9 +55,9 @@ Do this after the `dnf upgrade` and reboot.
 | To… | Do this |
 |---|---|
 | Change the website | Edit `server/public_html/`, push to `main` (or merge a PR). It's live about a minute later. |
-| Change nginx, cron, dbrestore, pg_hba | Push the change. The deploy log lists the files that differ. Then on the server: `sudo dstarquery-deploy --apply-system`. It shows the diff and asks before changing anything, tests the nginx config before reloading (and undoes nginx changes that fail the test), and saves the old versions in `/var/lib/dstarquery/backups/`. |
-| Undo a bad change | Preferred: `git revert` the commit and push. Quick: `sudo dstarquery-deploy --status`, then `sudo dstarquery-deploy --rollback <release>` (web files only). |
-| See what's live | `sudo dstarquery-deploy --status` |
+| Change nginx, cron, dbrestore, pg_hba | Push the change. The deploy log lists the files that differ. Then on the server: `sudo /usr/local/sbin/dstarquery-deploy --apply-system`. It shows the diff and asks before changing anything, tests the nginx config before reloading (and undoes nginx changes that fail the test), and saves the old versions in `/var/lib/dstarquery/backups/`. |
+| Undo a bad change | Preferred: `git revert` the commit and push. Quick: `sudo /usr/local/sbin/dstarquery-deploy --status`, then `sudo /usr/local/sbin/dstarquery-deploy --rollback <release>` (web files only). |
+| See what's live | `sudo /usr/local/sbin/dstarquery-deploy --status` |
 | Replace the GitHub key | `sudo bash deploy/setup-server.sh --new-key`, then update the `DEPLOY_SSH_KEY` secret. |
 | Turn deploys off | Delete the `DEPLOY_SSH_KEY` secret (deploys are skipped with a warning), or empty `/home/deploy/.ssh/authorized_keys`. |
 
@@ -69,13 +69,18 @@ nginx serves the site on HTTPS only. Port 80 answers Let's Encrypt challenges an
 to `https://query.ke5bms.com` (keeping the path and query). The config also sends HSTS (browsers stick to
 HTTPS for a year), hides dotfiles such as `.git` and `.env`, and stops advertising the nginx and PHP versions.
 
-One-time setup, done in an SSH session on the server (plain `ssh ke5bms@query.ke5bms.com`, then type these
-at the bash prompt, so Windows quoting doesn't matter):
+One-time setup, done in an SSH session on the server (plain `ssh ke5bms@query.ke5bms.com`). Type these one
+line at a time; the first gives you a root shell, which the release folder needs:
 
 ```
-sudo bash /var/lib/dstarquery/releases/$(sudo cat /var/lib/dstarquery/current)/deploy/setup-https.sh
-sudo dstarquery-deploy --apply-system
+sudo -i
+bash /var/lib/dstarquery/releases/$(cat /var/lib/dstarquery/current)/deploy/setup-https.sh
+/usr/local/sbin/dstarquery-deploy --apply-system
+exit
 ```
+
+(`sudo` only searches /usr/sbin, /usr/bin, /sbin and /bin on CentOS, so outside a root shell use the full
+path: `sudo /usr/local/sbin/dstarquery-deploy ...`.)
 
 The first command runs `deploy/setup-https.sh` from the release GitHub last deployed. It installs certbot
 (EPEL), opens port 443, gets the certificate through the web root, turns on automatic renewal (with an

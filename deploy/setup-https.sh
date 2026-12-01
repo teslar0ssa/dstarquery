@@ -9,7 +9,7 @@
 # renewal that reloads nginx. Safe to run again.
 #
 # After it finishes, switch nginx to HTTPS with:
-#   sudo dstarquery-deploy --apply-system
+#   sudo /usr/local/sbin/dstarquery-deploy --apply-system
 
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -74,5 +74,5 @@ cat <<EOF
     /etc/letsencrypt/live/$DOMAIN/privkey.pem
 
 Next, switch nginx to HTTPS (it shows the change and asks first):
-    sudo dstarquery-deploy --apply-system
+    sudo /usr/local/sbin/dstarquery-deploy --apply-system
 EOF
