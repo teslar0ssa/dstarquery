@@ -1,4 +1,8 @@
-# /etc/dstarquery/feed-senders.conf on the query server. Managed in git: server/feed/senders.conf.
+# Example for /etc/dstarquery/feed-senders.conf on the query server.
+#
+# The real file lives ONLY on the server and is never committed: it names where your gateways
+# connect from (often a home connection). Create it once from this example:
+#   sudo install -D -m 644 server/feed/senders.conf.example /etc/dstarquery/feed-senders.conf
 #
 # Gateways allowed to upload data. One line per gateway:
 #   <name>  <allowed-from>  <public key (type, key, comment)>
@@ -9,10 +13,11 @@
 #                 Several can be given, comma-separated. "any" allows any address (not recommended).
 #   public key    from the gateway: printed by sender/setup-sender.sh
 #
-# After changing this file: push, then on the query server run --apply-system;
-# the accounts are updated within the hour (or run /usr/local/sbin/dstarquery-feed-accounts).
+# After editing it on the server, run: sudo /usr/local/sbin/dstarquery-feed-accounts
+# (otherwise the change is picked up within the hour).
 #
 # Legacy: KF5BSZ still uploads full dumps to /backup/tmp with its old script until it moves to the
 # new sender; dstarquery-import handles both.
 
-# wd5tr  home.example.net  ssh-ed25519 AAAA...  root@wd5tr     <- added once setup-sender.sh prints the key
+# Example (not a real gateway):
+# mygw  home.example.net  ssh-ed25519 AAAAC3Nza...  root@mygw-dstarquery-feed

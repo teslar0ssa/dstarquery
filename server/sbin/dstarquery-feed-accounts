@@ -4,7 +4,8 @@
 # Installed as /usr/local/sbin/dstarquery-feed-accounts (root:root, 700). Runs hourly from root's cron,
 # and can be run by hand after changing /etc/dstarquery/feed-senders.conf. Safe to run any time.
 #
-# For each gateway listed in feed-senders.conf (see server/feed/senders.conf in git):
+# For each gateway listed in feed-senders.conf (server-only, never in git; format in
+# server/feed/senders.conf.example):
 #   - account feed-<name> in group dsqfeed: no password, no shell (sshd's dstarquery-feed drop-in
 #     limits it to SFTP inside /srv/dstarquery-feed/feed-<name>/incoming)
 #   - /etc/ssh/dstarquery-feed/feed-<name>.keys: its public key, allowed only from the addresses its

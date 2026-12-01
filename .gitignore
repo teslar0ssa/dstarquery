@@ -12,3 +12,6 @@ backup.tmp
 *.pem
 *.key
 dstar-inventory-*
+
+# site-specific: gateway list with home hostnames lives only on the server
+server/feed/senders.conf

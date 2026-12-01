@@ -57,9 +57,9 @@ On a gateway: `journalctl -t dstarquery-sender`. Test without sending: `sudo /ds
    It installs the sender, creates the upload key, records the query server's host key (compare the
    fingerprint it prints with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the query server), schedules
    the sends, does a dry run, and prints a line for `senders.conf`.
-2. Add that line to `server/feed/senders.conf` with the hostname or IP the uploads come from, push, and on
-   the query server run `sudo /usr/local/sbin/dstarquery-deploy --apply-system`, then
-   `sudo /usr/local/sbin/dstarquery-feed-accounts` (otherwise it runs within the hour).
+2. On the query server, add that line to `/etc/dstarquery/feed-senders.conf` with the hostname or IP the
+   uploads come from, then run `sudo /usr/local/sbin/dstarquery-feed-accounts`. This file is deliberately
+   **not** in git: it says where your gateways connect from. `server/feed/senders.conf.example` shows the format.
 3. Add its send interval to `FEED_INTERVALS` in `server/public_html/inc/bootstrap.php` if it isn't 30 minutes,
    so the health dot judges it correctly.
 
