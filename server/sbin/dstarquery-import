@@ -16,6 +16,8 @@
 #      (last_mod_time) is within 20 minutes of the freshest any gateway has; among current data the
 #      gateway listed first in feed-senders.conf wins (KF5BSZ's legacy dumps rank last). So the primary
 #      stays live through normal timing differences and a backup takes over only when it falls behind.
+#      Each gateway's latest good upload is kept as a standby copy: if the live gateway sends nothing
+#      confirming its data for 30 minutes, the best standby with newer data takes over right away.
 #      The chosen data is loaded into new tables, checked, then swapped in within one transaction,
 #      so lookups never see empty or half-loaded tables
 #   4. records the outcome per gateway in public.feed_status (the site reads it for the health dot)
@@ -35,6 +37,8 @@ WEBROOT=/home/query/public_html  # backup.ts is still written for the site's fal
 MIN_ROWS=1000                    # fewer terminal records than this means a broken export
 SENDERS_CONF=/etc/dstarquery/feed-senders.conf   # gateway order = preference (first = primary)
 PREFER_WITHIN=$((20 * 60))       # a preferred gateway stays live while its data is this close to the freshest
+SILENT_AFTER=$((30 * 60))        # live gateway sent nothing confirming its data this long: switch to a standby
+STANDBY_MAX_AGE=$((6 * 3600))    # standby copies (each gateway's latest good upload) older than this aren't used
 MAX_BUNDLE_BYTES=$((200 * 1024 * 1024))
 KEEP_ARCHIVE=3                   # recent good bundles kept per gateway for troubleshooting
 
@@ -246,11 +250,13 @@ UPDATE public.feed_status SET confirmed_at = greatest(confirmed_at, to_timestamp
 SQL
 }
 
-# The gateway the site shows now and how recent its data is: "sender|YYYY-MM-DD HH:MM:SS" (or "|").
+# What the site shows now: "sender|data_as_of (YYYY-MM-DD HH:MM:SS)|confirmed_at (epoch)" (or "||").
 live_state() {
   local v
-  v=$(psql_db -At -c "SELECT sender || '|' || coalesce(to_char(data_as_of, 'YYYY-MM-DD HH24:MI:SS'), '') FROM public.feed_status WHERE live" 2>/dev/null)
-  echo "${v:-|}"
+  v=$(psql_db -At -c "SELECT sender || '|' || coalesce(to_char(data_as_of, 'YYYY-MM-DD HH24:MI:SS'), '')
+                             || '|' || coalesce(extract(epoch FROM confirmed_at)::bigint::text, '')
+                        FROM public.feed_status WHERE live" 2>/dev/null)
+  echo "${v:-||}"
 }
 
 # Preference: gateways in feed-senders.conf, in file order (first = primary), then the legacy
@@ -272,9 +278,16 @@ publish_timestamp() {  # exported_epoch sender  (backup.ts: fallback for the sit
 
 # ---------------------------------------------------------------------------
 ensure_schema || { log "ERROR: could not prepare the database"; exit 1; }
+install -d -m 700 -o root -g root "$WORK/standby"
+
+IFS='|' read -r live_sender live_asof live_confirmed <<<"$(live_state)"
+live_epoch=$( [ -n "$live_asof" ] && date -u -d "$live_asof" +%s || echo 0 )
+live_silent=0
+if [ -n "$live_sender" ] && [ $(( $(now) - ${live_confirmed:-0} )) -gt "$SILENT_AFTER" ]; then live_silent=1; fi
 
 # 1. Collect the newest upload from each gateway.
 declare -a cands=()
+declare -A is_new=() is_standby=()
 for inc in "$FEED_ROOT"/feed-*/incoming; do
   [ -d "$inc" ] || continue
   sender=${inc#"$FEED_ROOT"/feed-}; sender=${sender%/incoming}
@@ -282,31 +295,47 @@ for inc in "$FEED_ROOT"/feed-*/incoming; do
   mapfile -t files < <(find "$inc" -maxdepth 1 -type f -name '*.tar.gz' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
   [ "${#files[@]}" -gt 0 ] || continue
   for old in "${files[@]:1}"; do rm -f "$old"; done             # superseded
-  mv -f "${files[0]}" "$TMP/$sender.tar.gz" && cands+=("$sender")
+  mv -f "${files[0]}" "$TMP/$sender.tar.gz" && cands+=("$sender") && is_new[$sender]=1
 done
 msg=$(convert_legacy "$TMP/$LEGACY_SENDER"); rc=$?
 if [ "$rc" -eq 0 ]; then
-  cands+=("$LEGACY_SENDER")
+  cands+=("$LEGACY_SENDER"); is_new[$LEGACY_SENDER]=1
 elif [ "$rc" -eq 1 ]; then
   log "$LEGACY_SENDER (legacy dump): rejected: $msg"; record "$LEGACY_SENDER" "rejected: $msg" "$(now)" "" "" ""
 fi
+# If the live gateway has gone quiet (or nothing is live), also consider the other gateways'
+# standby copies: their latest good uploads, kept from earlier runs.
+if [ -z "$live_sender" ] || [ "$live_silent" = 1 ]; then
+  for f in "$WORK"/standby/*.tar.gz; do
+    [ -f "$f" ] || continue
+    s=$(basename "$f" .tar.gz)
+    [ -n "${is_new[$s]:-}" ] || [ "$s" = "$live_sender" ] && continue
+    cp -f "$f" "$TMP/$s.tar.gz" && cands+=("$s") && is_standby[$s]=1
+  done
+fi
 [ "${#cands[@]}" -gt 0 ] || exit 0
 
-# 2. Check each candidate.
+# 2. Check each candidate. New good uploads become that gateway's standby copy.
 declare -A info=()
 for s in "${cands[@]}"; do
   if ! out=$(check_bundle "$TMP/$s.tar.gz" "$s" "$TMP/$s"); then
-    log "$s: upload rejected: $out"; record "$s" "rejected: $out" "$(now)" "" "" ""; continue
+    if [ -n "${is_standby[$s]:-}" ]; then
+      rm -f "$WORK/standby/$s.tar.gz"
+    else
+      log "$s: upload rejected: $out"; record "$s" "rejected: $out" "$(now)" "" "" ""
+    fi
+    continue
+  fi
+  if [ -n "${is_standby[$s]:-}" ] && [ $(( $(now) - ${out%%|*} )) -gt "$STANDBY_MAX_AGE" ]; then
+    rm -f "$WORK/standby/$s.tar.gz"; continue                    # too old to fall back to
   fi
   info[$s]=$out
+  [ -n "${is_new[$s]:-}" ] && cp -f "$TMP/$s.tar.gz" "$WORK/standby/$s.tar.gz"
 done
 [ "${#info[@]}" -gt 0 ] || exit 0
 
-# 3. Choose. "Current" data is within PREFER_WITHIN of the freshest data anyone has (this run's uploads
-#    or what the site shows). Among current data, the most preferred gateway wins; so the primary stays
-#    live through normal timing differences, and a backup only takes over when the primary falls behind.
-IFS='|' read -r live_sender live_asof <<<"$(live_state)"
-live_epoch=$( [ -n "$live_asof" ] && date -u -d "$live_asof" +%s || echo 0 )
+# 3. Choose. "Current" data is within PREFER_WITHIN of the freshest data anyone has (this run's
+#    candidates or what the site shows). Among current data the most preferred gateway wins.
 newest=$live_epoch
 declare -A epoch=()
 for s in "${!info[@]}"; do
@@ -325,17 +354,23 @@ for s in "${!info[@]}"; do
   fi
 done
 
-# Keep the live gateway if it is still current and at least as preferred as the best upload.
-import=""
+# Switch away from the live gateway only when: a more preferred gateway is current again, the live
+# data has fallen behind, or the live gateway went quiet and someone has newer data.
+import=""; why=""
 if [ -n "$best" ]; then
   if [ -z "$live_sender" ]; then
-    import=$best
+    import=$best; why="first import"
   elif [ "$best" = "$live_sender" ]; then
-    [ "${epoch[$best]}" -gt "$live_epoch" ] && import=$best
-  elif ! current "$live_epoch" || [ "$(rank "$best")" -lt "$(rank "$live_sender")" ]; then
-    import=$best
+    [ "${epoch[$best]}" -gt "$live_epoch" ] && { import=$best; why="newer data"; }
+  elif [ "$(rank "$best")" -lt "$(rank "$live_sender")" ]; then
+    import=$best; why="preferred gateway is current again; takes over from $live_sender"
+  elif ! current "$live_epoch"; then
+    import=$best; why="takes over from $live_sender, whose data fell more than $((PREFER_WITHIN / 60)) min behind"
+  elif [ "$live_silent" = 1 ] && [ "${epoch[$best]}" -gt "$live_epoch" ]; then
+    import=$best; why="takes over from $live_sender: nothing fresh from it for over $((SILENT_AFTER / 60)) min"
   fi
 fi
+[ -n "$import" ] && [ -n "${is_standby[$import]:-}" ] && why="$why (from its standby copy)"
 
 # The chosen import first, so the others are described against what the site will show.
 order=()
@@ -347,8 +382,6 @@ for s in "${order[@]}"; do
   if [ "$s" = "$import" ]; then
     start=$(now)
     if out=$(import_bundle "$TMP/$s" "$s" "$exp" "$asof" "$term" "$reg" 2>&1); then
-      why="newer data"
-      [ -n "$live_sender" ] && [ "$live_sender" != "$s" ] && why="takes over from $live_sender"
       log "$s: imported $term terminals / $reg registrations (data as of $asof UTC) in $(( $(now) - start ))s; now live ($why)"
       publish_timestamp "$exp" "$s"
       live_sender=$s; live_epoch=${epoch[$s]}
@@ -359,6 +392,8 @@ for s in "${order[@]}"; do
       log "$s: import FAILED, site data unchanged: $(tr '\n' ' ' <<<"$out" | head -c 500)"
       record "$s" "import failed: $(head -c 200 <<<"$out" | tr '\n' ' ')" "$exp" "$asof" "$term" "$reg"
     fi
+  elif [ -n "${is_standby[$s]:-}" ]; then
+    continue                                    # an earlier upload, already recorded when it arrived
   elif [ "${epoch[$s]}" -eq "$live_epoch" ]; then
     record "$s" "same data as the site already shows" "$exp" "$asof" "$term" "$reg"
     confirm_live "$s" "$exp"
