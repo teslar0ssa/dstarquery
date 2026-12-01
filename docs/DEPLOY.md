@@ -37,8 +37,9 @@ Do this after the `dnf upgrade` and reboot.
    ```
 2. Run the setup script:
    ```
-   ssh -t ke5bms@query.ke5bms.com 'sudo bash ~/deploy/setup-server.sh && rm -rf ~/deploy'
+   ssh -t ke5bms@query.ke5bms.com "sudo bash ~/deploy/setup-server.sh && rm -rf ~/deploy"
    ```
+   (Use double quotes as shown: they work in Windows Command Prompt, PowerShell, and Mac/Linux shells.)
    It creates the `deploy` user, installs the deploy script and its sudoers rule, and prints two values.
 3. Add them as secrets at **GitHub → dstarquery → Settings → Secrets and variables → Actions →
    New repository secret**:
