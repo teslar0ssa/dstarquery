@@ -61,6 +61,7 @@ function page_start(string $title, string $active): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title><?= h($full) ?></title>
+<meta name="description" content="Look up what the D*STAR network has registered for a ham radio callsign: gateways, terminals, last RF heard, and PC names. Updated from a D*STAR gateway every 30 minutes.">
 <script src="<?= h(asset('/assets/theme.js')) ?>"></script>
 <link rel="stylesheet" href="<?= h(asset('/assets/site.css')) ?>">
 <link rel="icon" href="/favicon.ico">
@@ -70,7 +71,7 @@ function page_start(string $title, string $active): void
   <div class="wrap">
     <div class="title">
       <a class="brand" href="/index.php"><?= h(SITE_NAME) ?></a>
-      <span class="byline">KI4SWY / KE5BMS</span>
+      <span class="byline">by KE5BMS</span>
     </div>
     <nav>
 <?php foreach ($nav as $key => [$href, $label]): ?>
