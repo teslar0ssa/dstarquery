@@ -1,0 +1,63 @@
+# Deploying to the query server
+
+## How it works
+
+```
+push to main ──► GitHub Actions: php -l + shellcheck ──► package server/ + deploy/ + VERSION
+                                                              │  ssh deploy@query.ke5bms.com  (tarball on stdin)
+                                                              ▼
+                         /usr/local/sbin/dstarquery-deploy   (forced command, via sudo, no arguments)
+                           1. checks the upload: size, plain files only, no ../ paths, has VERSION + index.php
+                           2. stores it in /var/lib/dstarquery/releases/<date>-<commit>
+                           3. copies server/public_html into /home/query/public_html (keeps backup.ts),
+                              fixes owner + SELinux labels, reloads php-fpm
+                           4. loads the home page and the PC-name page from the server itself;
+                              if either fails, puts the previous release back and marks this one -FAILED
+                           5. lists any system files (nginx, cron, dbrestore, pg_hba, sudoers, the deploy
+                              script) that differ from the release, and leaves them alone
+```
+
+**GitHub can only change web files.** System files run as root or configure services, so they only change
+when an admin on the server runs `sudo dstarquery-deploy --apply-system`, reviews the diff and answers `y`.
+The GitHub key can't open a shell, run any other command, pass options or forward ports. The `deploy` user
+can't log in with a password or use sudo for anything else.
+
+Deploys run when a push to `main` changes `server/`, `deploy/` or the workflow. Pull requests get the checks
+only. The **Run workflow** button on the Actions tab deploys on demand.
+
+## One-time setup
+
+Do this after the `dnf upgrade` and reboot.
+
+1. Copy the `deploy/` folder to the server from your desktop:
+   ```
+   git clone https://github.com/teslar0ssa/dstarquery.git    # first time; afterwards: git pull
+   cd dstarquery
+   scp -r deploy ke5bms@query.ke5bms.com:~/
+   ```
+2. Run the setup script:
+   ```
+   ssh -t ke5bms@query.ke5bms.com 'sudo bash ~/deploy/setup-server.sh && rm -rf ~/deploy'
+   ```
+   It creates the `deploy` user, installs the deploy script and its sudoers rule, and prints two values.
+3. Add them as secrets at **GitHub → dstarquery → Settings → Secrets and variables → Actions →
+   New repository secret**:
+   - `DEPLOY_SSH_KEY`: the whole private key, including the `BEGIN`/`END` lines
+   - `DEPLOY_KNOWN_HOSTS`: the one line starting with `query.ke5bms.com ssh-ed25519`
+
+   The key is shown only once and isn't kept on the server. Clear your terminal afterwards.
+4. Test it: **Actions → Check and deploy → Run workflow** (branch `main`). The log should end with
+   `OK: <release> is live`. The site's files are unchanged at this point, so visitors see no difference.
+
+## Everyday use
+
+| To… | Do this |
+|---|---|
+| Change the website | Edit `server/public_html/`, push to `main` (or merge a PR). It's live about a minute later. |
+| Change nginx, cron, dbrestore, pg_hba | Push the change. The deploy log lists the files that differ. Then on the server: `sudo dstarquery-deploy --apply-system`. It shows the diff and asks before changing anything, tests the nginx config before reloading (and undoes nginx changes that fail the test), and saves the old versions in `/var/lib/dstarquery/backups/`. |
+| Undo a bad change | Preferred: `git revert` the commit and push. Quick: `sudo dstarquery-deploy --status`, then `sudo dstarquery-deploy --rollback <release>` (web files only). |
+| See what's live | `sudo dstarquery-deploy --status` |
+| Replace the GitHub key | `sudo bash deploy/setup-server.sh --new-key`, then update the `DEPLOY_SSH_KEY` secret. |
+| Turn deploys off | Delete the `DEPLOY_SSH_KEY` secret (deploys are skipped with a warning), or empty `/home/deploy/.ssh/authorized_keys`. |
+
+The last 10 releases are kept in `/var/lib/dstarquery/releases/`.

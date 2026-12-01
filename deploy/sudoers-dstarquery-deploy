@@ -1,0 +1,5 @@
+# Installed as /etc/sudoers.d/dstarquery-deploy (root:root, 440).
+# The GitHub deploy user may run exactly one command as root, with no arguments.
+# The "" at the end forbids arguments, so --apply-system and --rollback stay admin-only.
+Defaults:deploy !requiretty
+deploy ALL=(root) NOPASSWD: /usr/local/sbin/dstarquery-deploy ""

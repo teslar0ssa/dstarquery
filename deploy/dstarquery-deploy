@@ -1,0 +1,267 @@
+#!/bin/bash
+# dstarquery-deploy - install a release of the D*STAR query site on this server.
+#
+# Installed as /usr/local/sbin/dstarquery-deploy (root:root, 700). Used two ways:
+#
+#   1. By GitHub Actions, over SSH as the "deploy" user (forced command, no arguments).
+#      Reads a release .tar.gz on stdin, stores it under /var/lib/dstarquery/releases,
+#      deploys the web files (server/public_html), and health-checks the site.
+#      If the check fails, it puts the previous web files back.
+#
+#   2. By an admin on the server:
+#        sudo dstarquery-deploy --status
+#        sudo dstarquery-deploy --apply-system [RELEASE]   review + apply system files
+#        sudo dstarquery-deploy --rollback RELEASE          web files only
+#
+# GitHub can only change web files. Anything that runs as root or configures a
+# service (nginx, cron, dbrestore, pg_hba, sudoers, this script) is only applied
+# by an admin with --apply-system, after reviewing the diff.
+
+set -euo pipefail
+umask 022
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+BASE=/var/lib/dstarquery
+RELEASES=$BASE/releases
+DOCROOT=/home/query/public_html
+DOCROOT_OWNER=query:query
+SITE_HOST=query.ke5bms.com
+HEALTH_MARKER='D\*STAR Information Query'   # text the home page must contain
+KEEP_RELEASES=10
+MAX_BYTES=$((20 * 1024 * 1024))
+
+# System files: path in release | live path | owner | mode
+SYSTEM_FILES=(
+  "server/nginx/nginx.conf|/etc/nginx/nginx.conf|root:root|644"
+  "server/nginx/default.d-php.conf|/etc/nginx/default.d/php.conf|root:root|644"
+  "server/nginx/conf.d-php-fpm.conf|/etc/nginx/conf.d/php-fpm.conf|root:root|644"
+  "server/sbin/dbrestore|/usr/local/sbin/dbrestore|root:root|700"
+  "server/postgres/pg_hba.conf|/var/lib/pgsql/data/pg_hba.conf|postgres:postgres|600"
+  "deploy/dstarquery-deploy|/usr/local/sbin/dstarquery-deploy|root:root|700"
+  "deploy/sudoers-dstarquery-deploy|/etc/sudoers.d/dstarquery-deploy|root:root|440"
+)
+ROOT_CRONTAB=server/cron/root.crontab
+
+log() { printf '[deploy] %s\n' "$*" >&2; }
+die() { printf '[deploy] ERROR: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+current_release() { cat "$BASE/current" 2>/dev/null || true; }
+
+usage() {
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# ---------------------------------------------------------------------------
+# Receive a release tarball on stdin; print its release id.
+receive_release() {
+  local id commit
+  [ ! -t 0 ] || die "expects a release .tar.gz on stdin (GitHub Actions sends it). Admins: see --help"
+  TMP_DIR=$(mktemp -d "$BASE/incoming.XXXXXX")
+  trap 'rm -rf "$TMP_DIR"' EXIT
+
+  head -c $((MAX_BYTES + 1)) > "$TMP_DIR/release.tgz"
+  [ -s "$TMP_DIR/release.tgz" ] || die "no release received on stdin"
+  [ "$(stat -c %s "$TMP_DIR/release.tgz")" -le "$MAX_BYTES" ] || die "release is larger than $MAX_BYTES bytes"
+
+  # Only plain files and directories, with relative paths that stay inside the release.
+  tar -tvzf "$TMP_DIR/release.tgz" > "$TMP_DIR/list" 2>/dev/null || die "release is not a valid .tar.gz"
+  if cut -c1 "$TMP_DIR/list" | grep -qv '[-d]'; then die "release contains links or special files"; fi
+  if tar -tzf "$TMP_DIR/release.tgz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then die "release contains unsafe paths"; fi
+
+  mkdir "$TMP_DIR/tree"
+  tar -xzf "$TMP_DIR/release.tgz" -C "$TMP_DIR/tree" --no-same-owner --no-same-permissions
+  [ -f "$TMP_DIR/tree/VERSION" ] || die "release has no VERSION file"
+  [ -f "$TMP_DIR/tree/server/public_html/index.php" ] || die "release has no server/public_html/index.php"
+
+  commit=$(sed -n 's/^commit=//p' "$TMP_DIR/tree/VERSION" | head -n1)
+  [[ "$commit" =~ ^[0-9a-f]{7,64}$ ]] || die "VERSION has no valid commit id"
+  id="$(date +%Y%m%d-%H%M%S)-${commit:0:12}"
+
+  chmod -R u+rwX,go-w "$TMP_DIR/tree"
+  mv "$TMP_DIR/tree" "$RELEASES/$id"
+  rm -rf "$TMP_DIR"; trap - EXIT
+  sed 's/^/[deploy]   /' "$RELEASES/$id/VERSION" >&2
+  echo "$id"
+}
+
+# ---------------------------------------------------------------------------
+health_check() {
+  local page
+  page=$(curl -fsSL --max-time 20 \
+           --resolve "$SITE_HOST:80:127.0.0.1" --resolve "$SITE_HOST:443:127.0.0.1" \
+           "http://$SITE_HOST/") || { log "home page did not load"; return 1; }
+  grep -q "$HEALTH_MARKER" <<<"$page" || { log "home page loaded but looks wrong"; return 1; }
+  curl -fsSL --max-time 20 -o /dev/null \
+       --resolve "$SITE_HOST:80:127.0.0.1" --resolve "$SITE_HOST:443:127.0.0.1" \
+       "http://$SITE_HOST/findCSfromName.php" || { log "findCSfromName.php did not load"; return 1; }
+}
+
+sync_web() {  # copy a release's public_html into the docroot (backup.ts is left alone)
+  rsync -rtp --delete --exclude=/backup.ts \
+        --chown="$DOCROOT_OWNER" --chmod=D755,F644 \
+        "$RELEASES/$1/server/public_html/" "$DOCROOT/"
+  if have restorecon; then restorecon -R "$DOCROOT"; fi
+  systemctl reload php-fpm
+}
+
+deploy_web() {
+  local id="$1" prev
+  [ -d "$RELEASES/$id/server/public_html" ] || die "unknown release: $id"
+  prev=$(current_release)
+  log "deploying web files from release $id"
+  sync_web "$id"
+  if health_check; then
+    echo "$id" > "$BASE/current"
+    log "OK: $id is live"
+    return 0
+  fi
+  if [ -n "$prev" ] && [ "$prev" != "$id" ] && [ -d "$RELEASES/$prev/server/public_html" ]; then
+    log "health check failed; putting back release $prev"
+    sync_web "$prev"
+    health_check && log "rolled back to $prev" || log "site still unhealthy after rollback; check it by hand"
+  fi
+  [[ "$id" == *-FAILED ]] || mv "$RELEASES/$id" "$RELEASES/$id-FAILED"
+  die "deploy of $id failed the health check (kept as $id-FAILED for inspection)"
+}
+
+prune_releases() {
+  local cur r
+  cur=$(current_release)
+  find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | head -n -"$KEEP_RELEASES" |
+  while read -r r; do
+    [ "$r" = "$cur" ] || rm -rf "${RELEASES:?}/$r"
+  done
+}
+
+# ---------------------------------------------------------------------------
+# System files. Prints names (and, with "full", diffs) of files that differ.
+# Sets CHANGED to the list of changed entries ("crontab" for root's crontab).
+system_diff() {
+  local rel="$RELEASES/$1" mode="${2:-names}" entry src dst
+  CHANGED=()
+  for entry in "${SYSTEM_FILES[@]}"; do
+    IFS='|' read -r src dst _ _ <<<"$entry"
+    [ -f "$rel/$src" ] || continue
+    if ! cmp -s "$rel/$src" "$dst" 2>/dev/null; then
+      CHANGED+=("$entry")
+      log "  differs: $dst"
+      if [ "$mode" = full ]; then
+        diff -u --label "$dst (live)" --label "$src (release)" \
+             "$( [ -e "$dst" ] && echo "$dst" || echo /dev/null )" "$rel/$src" >&2 || true
+      fi
+    fi
+  done
+  # crontab: compare only the job lines (comments and blank lines don't matter)
+  if [ -f "$rel/$ROOT_CRONTAB" ] && ! cmp -s <(grep -Ev '^[[:space:]]*(#|$)' "$rel/$ROOT_CRONTAB") \
+                                             <(crontab -l -u root 2>/dev/null | grep -Ev '^[[:space:]]*(#|$)'); then
+    CHANGED+=("crontab")
+    log "  differs: root's crontab"
+    if [ "$mode" = full ]; then
+      diff -u --label "root crontab (live)" --label "$ROOT_CRONTAB (release)" \
+           <(crontab -l -u root 2>/dev/null) "$rel/$ROOT_CRONTAB" >&2 || true
+    fi
+  fi
+}
+
+report_system_drift() {
+  log "checking system files against release $1:"
+  system_diff "$1" names
+  if [ "${#CHANGED[@]}" -eq 0 ]; then
+    log "  all system files match"
+  else
+    log "  ${#CHANGED[@]} system file(s) differ and were NOT changed."
+    log "  To review and apply them, an admin runs on the server:"
+    log "    sudo dstarquery-deploy --apply-system $1"
+  fi
+}
+
+apply_system() {
+  local id="${1:-}" rel bk entry src dst own mode ans f pg_changed=0
+  local -a nginx_files=()
+  [ -n "$id" ] || id=$(current_release)
+  [ -n "$id" ] && [ -d "$RELEASES/$id" ] || die "no such release: ${id:-<nothing deployed yet>}"
+  rel="$RELEASES/$id"
+
+  log "system changes in release $id:"
+  system_diff "$id" full
+  if [ "${#CHANGED[@]}" -eq 0 ]; then log "nothing to apply"; return 0; fi
+
+  [ -t 0 ] || die "--apply-system must be run interactively"
+  read -r -p "Apply these ${#CHANGED[@]} change(s)? [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || die "cancelled; nothing changed"
+
+  # Validate before touching anything, so a bad file means nothing is installed.
+  for entry in "${CHANGED[@]}"; do
+    [ "$entry" = crontab ] && continue
+    IFS='|' read -r src dst _ _ <<<"$entry"
+    case "$dst" in
+      */sudoers.d/*) visudo -cf "$rel/$src" >/dev/null || die "$src is not valid sudoers syntax; nothing changed" ;;
+    esac
+  done
+
+  bk="$BASE/backups/$(date +%Y%m%d-%H%M%S)"
+  install -d -m 700 "$bk"
+  for entry in "${CHANGED[@]}"; do
+    if [ "$entry" = crontab ]; then
+      crontab -l -u root > "$bk/root.crontab" 2>/dev/null || true
+      crontab -u root "$rel/$ROOT_CRONTAB"
+      log "installed root's crontab"
+      continue
+    fi
+    IFS='|' read -r src dst own mode <<<"$entry"
+    if [ -e "$dst" ]; then cp -a --parents "$dst" "$bk/"; fi
+    case "$dst" in
+      */nginx/*)     nginx_files+=("$dst") ;;
+      */pg_hba.conf) pg_changed=1 ;;
+    esac
+    install -o "${own%%:*}" -g "${own##*:}" -m "$mode" "$rel/$src" "$dst"
+    if have restorecon; then restorecon "$dst"; fi
+    log "installed $dst"
+  done
+
+  if [ "${#nginx_files[@]}" -gt 0 ]; then
+    if ! nginx -t; then
+      log "nginx config test FAILED; putting the previous nginx files back"
+      for f in "${nginx_files[@]}"; do
+        if [ -e "$bk$f" ]; then cp -a "$bk$f" "$f"; else rm -f "$f"; fi
+      done
+      if nginx -t; then die "nginx changes undone; nginx was not reloaded (other changes above were applied)"; fi
+      die "nginx config still broken; fix by hand (backups in $bk)"
+    fi
+    systemctl reload nginx
+    log "reloaded nginx"
+  fi
+  if [ "$pg_changed" = 1 ]; then systemctl reload postgresql; log "reloaded postgresql"; fi
+  log "done. Previous versions saved in $bk"
+}
+
+show_status() {
+  local cur
+  cur=$(current_release)
+  echo "Live release: ${cur:-<none yet>}"
+  [ -n "$cur" ] && [ -f "$RELEASES/$cur/VERSION" ] && sed 's/^/  /' "$RELEASES/$cur/VERSION"
+  echo "Stored releases (newest last):"
+  find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '  %f\n' | sort
+  if [ -n "$cur" ]; then report_system_drift "$cur"; fi
+}
+
+# ---------------------------------------------------------------------------
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[ "$(id -u)" -eq 0 ] || die "must run as root"
+install -d -m 700 "$BASE" "$RELEASES"
+exec 9>"$BASE/.lock"
+flock -w 120 9 || die "another deploy is still running"
+
+case "${1:-}" in
+  "")
+    id=$(receive_release)
+    deploy_web "$id"
+    report_system_drift "$id"
+    prune_releases
+    ;;
+  --status)       show_status ;;
+  --apply-system) apply_system "${2:-}" ;;
+  --rollback)     [ -n "${2:-}" ] || die "usage: --rollback RELEASE (see --status)"; deploy_web "$2" ;;
+  -h|--help)      usage ;;
+  *)              die "unknown option: $1 (see --help)" ;;
+esac

@@ -1,0 +1,93 @@
+name: Check and deploy
+
+# Pull requests: checks only.
+# Push to main: checks, then deploy to the query server (only when server/ or deploy/ changed).
+# "Run workflow" button: checks + deploy of the chosen branch's current commit.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'deploy/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-query-server
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP syntax check
+        run: |
+          command -v php >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q php-cli; }
+          php -v | head -n1
+          find server -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Shell script check
+        run: |
+          shellcheck --version | head -n2
+          shellcheck -S warning deploy/dstarquery-deploy deploy/setup-server.sh server/sbin/dbrestore sender/dbbackup
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy secrets
+        id: secrets
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS secrets are not set yet; skipping deploy. See docs/DEPLOY.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package release
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          mkdir build
+          cp -r server deploy build/
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "ref=$GITHUB_REF_NAME"
+            echo "actor=$GITHUB_ACTOR"
+            echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > build/VERSION
+          tar -czf release.tgz -C build .
+          ls -l release.tgz
+
+      - name: Deploy to query server
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'query.ke5bms.com' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -T -i ~/.ssh/deploy_key \
+              -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+              "deploy@$DEPLOY_HOST" < release.tgz
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

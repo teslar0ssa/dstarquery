@@ -2,13 +2,18 @@
 
 Callsign ↔ registered-terminal and PC-name lookup for the D*STAR network, fed by gateway database dumps.
 
-**Status: baseline.** Every file is an exact copy of what was running on 2026-12-01, so later changes show up as
-clear diffs. See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits together and what needs fixing.
+**Status: baseline + deploy pipeline.** The site files are exact copies of what was running on 2026-12-01.
+See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits together and what needs fixing, and
+[docs/DEPLOY.md](docs/DEPLOY.md) for how pushes to `main` reach the server.
 
 ## Layout
 
 | Path | Installed to | Runs on |
 |---|---|---|
+| `.github/workflows/deploy.yml` | GitHub Actions: checks every PR and push; deploys `main` | GitHub |
+| `deploy/dstarquery-deploy` | `/usr/local/sbin/dstarquery-deploy` (root:root, 700) | query server |
+| `deploy/sudoers-dstarquery-deploy` | `/etc/sudoers.d/dstarquery-deploy` | query server |
+| `deploy/setup-server.sh` | run once by hand | query server |
 | `server/public_html/` | `/home/query/public_html/` | query server |
 | `server/sbin/dbrestore` | `/usr/local/sbin/dbrestore` (root:root, 700) | query server (root cron) |
 | `server/cron/root.crontab` | root's crontab | query server |
@@ -23,7 +28,7 @@ clear diffs. See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits toge
 ## Roadmap
 
 1. **Patch the current server.** `dnf update` and reboot. It has had no updates since June 2022.
-2. **Deploy from GitHub.** A push to `main` updates the server.
+2. **Deploy from GitHub.** A push to `main` updates the server. Built; needs the one-time setup in docs/DEPLOY.md.
 3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS.
 4. **Security fixes** from `docs/INVENTORY.md`: a read-only DB user for the site, no PHP `include` of
    uploaded files, escaped output, and a protected or removed `/admins/`.
