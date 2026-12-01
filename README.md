@@ -29,7 +29,7 @@ See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits together and what
 
 1. **Patch the current server.** Done 2026-12-01 (`dnf upgrade`, reboot).
 2. **Deploy from GitHub.** A push to `main` updates the server. Done 2026-12-01.
-3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Built; see docs/DEPLOY.md.
+3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Done 2026-12-01.
 4. **Security fixes** from `docs/INVENTORY.md`: a read-only DB user for the site, no PHP `include` of
    uploaded files, escaped output, and a protected or removed `/admins/`.
 5. **New feed, tested on WD5TR first.** Per-sender upload folders, atomic uploads, only the 3 needed tables,

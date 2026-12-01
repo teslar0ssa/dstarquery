@@ -94,10 +94,11 @@ The database (`db/dstar_global.schema.sql`, schema only):
 7. **Medium: the "admin only" page is public** at `/admins/`.
 8. **Low/ops: the feed is fragile.** Lookups fail while a restore runs, because the tables are dropped first. Uploads
    aren't atomic, and nothing is checked or logged. The fixed filenames make a second sender impossible.
-9. **Low: there's no HTTPS** (certbot is installed but unused), `expose_php` is on, and callook.info is fetched over
-   plain HTTP on every lookup.
-10. **Note: scanners are already probing for `/.git/config`, `.env` and similar files.** Deploys must never put `.git`
-    or config files in the web root.
+9. **Low (HTTPS FIXED 2026-12-01): no HTTPS; `expose_php` on; callook.info fetched over plain HTTP on every lookup.**
+   HTTPS now comes from Let's Encrypt with auto-renewal; HTTP redirects to HTTPS; HSTS is on; nginx hides the
+   nginx/PHP version headers. The callook.info fetch is still open (it goes with the rewrite).
+10. **Note (FIXED 2026-12-01): scanners probe for `/.git/config`, `.env` and similar.** nginx now denies all
+    dotfiles except `/.well-known/`, and deploys copy only `server/public_html` into the web root.
 
 ## Not in this repo
 
