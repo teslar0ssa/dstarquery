@@ -1,0 +1,313 @@
+#!/bin/bash
+# dstarquery-import - load the freshest good gateway data into the site's database.
+#
+# Installed as /usr/local/sbin/dstarquery-import (root:root, 700); run by root's cron every 2 minutes.
+# Replaces dbrestore. Logs: journalctl -t dstarquery-import
+#
+# Inputs (each gateway's identity comes from where its upload lands, never from the upload itself):
+#   /srv/dstarquery-feed/feed-<gw>/incoming/*.tar.gz   bundles from sender/dbbackup (SFTP, renamed when complete)
+#   /backup/tmp/backup.{tar,ts,tmp}                     KF5BSZ's legacy full dump, until it moves to the new sender
+#
+# A bundle holds manifest.txt, sync_mng.csv and sync_rip.csv: only the columns the site uses.
+# Each run:
+#   1. picks up the newest complete upload per gateway (older ones are superseded and removed)
+#   2. checks it: allowed files only, checksums, sane times, enough terminal records
+#   3. compares it with what the site shows now, by how recent the data is (newest last_mod_time),
+#      and imports it only if it is newer: loaded into new tables, checked, then swapped in within
+#      one transaction, so lookups never see empty or half-loaded tables
+#   4. records the outcome per gateway in public.feed_status (the site reads it for the health dot)
+
+set -uo pipefail
+umask 027
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+FEED_ROOT=/srv/dstarquery-feed
+LEGACY_IN=/backup/tmp
+LEGACY_SENDER=kf5bsz
+WORK=/var/lib/dstarquery-feed     # its own folder: postgres needs to read import files here
+DB=dstar_global
+SCRATCH_DB=dstar_import          # legacy dumps are restored here first, then converted
+WEB_ROLE=apache
+WEBROOT=/home/query/public_html  # backup.ts is still written for the site's fallback display
+MIN_ROWS=1000                    # fewer terminal records than this means a broken export
+MAX_BUNDLE_BYTES=$((200 * 1024 * 1024))
+KEEP_ARCHIVE=3                   # recent good bundles kept per gateway for troubleshooting
+
+log() { logger -t dstarquery-import -- "$*"; [ -t 2 ] && echo "dstarquery-import: $*" >&2; return 0; }
+as_pg() { runuser -u postgres -- "$@"; }
+psql_db() { as_pg env PGOPTIONS='-c client_min_messages=warning' psql -X -q -v ON_ERROR_STOP=1 -d "$DB" "$@"; }
+now() { date -u +%s; }
+
+[ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
+install -d -m 750 -o root -g postgres "$WORK" "$WORK/tmp"
+install -d -m 700 -o root -g root "$WORK/archive"
+exec 9>"$WORK/.lock"
+flock -n 9 || exit 0              # previous run still busy
+TMP=$(mktemp -d "$WORK/tmp/run.XXXXXX")
+chgrp postgres "$TMP"; chmod 750 "$TMP"
+trap 'rm -rf "$TMP"' EXIT
+
+# ---------------------------------------------------------------------------
+ensure_schema() {
+  psql_db <<'SQL'
+CREATE TABLE IF NOT EXISTS public.feed_status (
+  sender        text PRIMARY KEY,
+  last_upload   timestamptz,          -- when the latest upload from this gateway was processed
+  last_export   timestamptz,          -- the gateway's export time for that upload
+  last_result   text,                 -- what happened to it
+  data_as_of    timestamp,            -- newest last_mod_time (UTC) in that upload
+  terminals     integer,
+  registrations integer,
+  live          boolean NOT NULL DEFAULT false,   -- the site shows this gateway's data
+  live_since    timestamptz,
+  confirmed_at  timestamptz           -- live row: newest export confirming the live data is current
+);
+-- Gateway tables the site never uses. unsync_user_mng held e-mail addresses and password hashes.
+DROP TABLE IF EXISTS public.unsync_user_mng, public.unsync_user_claim, public.unsync_multicast_mng,
+                     public.unsync_mng, public.unsync_gip, public.sync_gip CASCADE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'apache') THEN
+    GRANT SELECT ON public.feed_status TO apache;
+  END IF;
+END $$;
+SQL
+}
+
+# Record what happened to a gateway's upload (live/confirmed flags are handled by import/confirm).
+record() {  # sender result exported_epoch data_as_of terminals registrations
+  psql_db -v sender="$1" -v result="$2" -v exported="$3" -v asof="$4" -v term="$5" -v reg="$6" <<'SQL'
+INSERT INTO public.feed_status (sender, last_upload, last_export, last_result, data_as_of, terminals, registrations)
+VALUES (:'sender', now(), to_timestamp(:'exported'), :'result', NULLIF(:'asof','')::timestamp,
+        NULLIF(:'term','')::int, NULLIF(:'reg','')::int)
+ON CONFLICT (sender) DO UPDATE SET
+  last_upload = now(), last_export = EXCLUDED.last_export, last_result = EXCLUDED.last_result,
+  data_as_of = EXCLUDED.data_as_of, terminals = EXCLUDED.terminals, registrations = EXCLUDED.registrations;
+SQL
+}
+
+# ---------------------------------------------------------------------------
+# Unpack and check a bundle. Prints "exported_epoch data_as_of terminals registrations" on success.
+check_bundle() {  # bundle-file sender dest-dir
+  local f="$1" sender="$2" d="$3" k v sum
+  local -A m=()
+  [ "$(stat -c %s "$f")" -le "$MAX_BUNDLE_BYTES" ] || { echo "bundle too large"; return 1; }
+  local listing
+  listing=$(tar -tvzf "$f" 2>/dev/null) || { echo "not a readable .tar.gz"; return 1; }
+  if cut -c1 <<<"$listing" | grep -qv -- '-'; then echo "bundle contains links or folders"; return 1; fi
+  if tar -tzf "$f" | grep -vqxE '(\./)?(manifest\.txt|sync_mng\.csv|sync_rip\.csv)'; then echo "unexpected files in bundle"; return 1; fi
+  mkdir -p "$d" && tar -xzf "$f" -C "$d" --no-same-owner --no-same-permissions || { echo "could not unpack"; return 1; }
+  for k in manifest.txt sync_mng.csv sync_rip.csv; do [ -f "$d/$k" ] || { echo "missing $k"; return 1; }; done
+
+  while IFS='=' read -r k v; do
+    [[ "$k" =~ ^(format|sender|exported_at|generator|sync_mng_rows|sync_rip_rows|sync_mng_sha256|sync_rip_sha256)$ ]] && m[$k]=$v
+  done < <(head -c 4096 "$d/manifest.txt" | tr -d '\r')
+
+  [ "${m[format]:-}" = 1 ] || { echo "unknown bundle format '${m[format]:-}'"; return 1; }
+  [ "${m[sender]:-}" = "$sender" ] || { echo "bundle says it is from '${m[sender]:-}', but was uploaded by $sender"; return 1; }
+  for k in sync_mng sync_rip; do
+    [[ "${m[${k}_rows]:-}" =~ ^[0-9]+$ ]] || { echo "bad row count for $k"; return 1; }
+    sum=$(sha256sum "$d/$k.csv" | cut -d' ' -f1)
+    [ "$sum" = "${m[${k}_sha256]:-}" ] || { echo "$k.csv checksum does not match"; return 1; }
+  done
+  [ "${m[sync_mng_rows]}" -ge "$MIN_ROWS" ] || { echo "only ${m[sync_mng_rows]} terminal records (minimum $MIN_ROWS)"; return 1; }
+
+  local exp
+  exp=$(date -u -d "${m[exported_at]:-x}" +%s 2>/dev/null) || { echo "bad export time '${m[exported_at]:-}'"; return 1; }
+  [ "$exp" -le $(( $(now) + 600 )) ] || { echo "export time is in the future"; return 1; }
+  [ "$exp" -ge $(( $(now) - 30 * 86400 )) ] || { echo "export is over 30 days old"; return 1; }
+
+  # How recent the data is: newest last_mod_time (first column, never quoted).
+  local asof
+  asof=$(awk -F, '$1 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/ { t = substr($1, 1, 19); if (t > max) max = t } END { print max }' "$d/sync_mng.csv")
+  [ -n "$asof" ] || { echo "no usable timestamps in sync_mng.csv"; return 1; }
+  [ "$(date -u -d "$asof" +%s)" -le $(( $(now) + 3600 )) ] || { echo "data has timestamps in the future ($asof)"; return 1; }
+
+  echo "$exp|$asof|${m[sync_mng_rows]}|${m[sync_rip_rows]}"
+}
+
+# ---------------------------------------------------------------------------
+# KF5BSZ's legacy upload: a full pg_dump. Convert it into a bundle directory (same checks follow).
+convert_legacy() {  # dest-dir; prints nothing, returns non-zero with a message on stdout on failure
+  local d="$1" ts_text exp rows
+  [ -f "$LEGACY_IN/backup.tmp" ] || return 2                         # nothing new
+  # The flag is sent before the timestamp file; wait for it (up to 10 minutes).
+  if [ ! -f "$LEGACY_IN/backup.ts" ] || [ "$LEGACY_IN/backup.ts" -ot "$LEGACY_IN/backup.tmp" ]; then
+    if [ $(( $(now) - $(stat -c %Y "$LEGACY_IN/backup.tmp") )) -lt 600 ]; then return 2; fi
+  fi
+  rm -f "$LEGACY_IN/backup.tmp"
+
+  as_pg pg_restore -l "$LEGACY_IN/backup.tar" >/dev/null 2>&1 || { echo "backup.tar is not a valid dump"; return 1; }
+  rows=$(as_pg pg_restore --data-only --table=sync_mng -f - "$LEGACY_IN/backup.tar" 2>/dev/null |
+         awk '/^COPY /{c=1; next} /^\\\.$/{c=0} c{n++} END{print n+0}')
+  [ "$rows" -ge "$MIN_ROWS" ] || { echo "dump has only $rows terminal records"; return 1; }
+
+  ts_text=$(head -c 200 "$LEGACY_IN/backup.ts" 2>/dev/null | tr -cd 'A-Za-z0-9 :/.,()+_-')
+  exp=$(date -u -d "${ts_text%-*}" +%s 2>/dev/null) || exp=$(stat -c %Y "$LEGACY_IN/backup.tar")
+  rm -f "$LEGACY_IN/backup.ts"
+
+  as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null
+  as_pg createdb "$SCRATCH_DB" || { echo "could not create scratch database"; return 1; }
+  as_pg pg_restore -d "$SCRATCH_DB" --no-owner --no-privileges -Ft "$LEGACY_IN/backup.tar" >/dev/null 2>&1 || true
+  mkdir -p "$d"
+  if ! as_pg psql -X -q -v ON_ERROR_STOP=1 -d "$SCRATCH_DB" \
+        -c "\\copy (SELECT last_mod_time, target_cs, user_cs, regist_rp_cs, zonerp_cs, pc_hostname FROM sync_mng WHERE NOT del_flg ORDER BY target_cs) TO STDOUT CSV" > "$d/sync_mng.csv" ||
+     ! as_pg psql -X -q -v ON_ERROR_STOP=1 -d "$SCRATCH_DB" \
+        -c "\\copy (SELECT user_cs, regist_rp_cs FROM sync_rip WHERE NOT del_flg ORDER BY user_cs, regist_rp_cs) TO STDOUT CSV" > "$d/sync_rip.csv"; then
+    as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null; echo "could not read the restored dump"; return 1
+  fi
+  as_pg dropdb --if-exists "$SCRATCH_DB" 2>/dev/null
+  {
+    echo "format=1"; echo "sender=$LEGACY_SENDER"; echo "generator=legacy-pg_dump"
+    echo "exported_at=$(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ)"
+    echo "sync_mng_rows=$(wc -l < "$d/sync_mng.csv")"; echo "sync_rip_rows=$(wc -l < "$d/sync_rip.csv")"
+    echo "sync_mng_sha256=$(sha256sum "$d/sync_mng.csv" | cut -d' ' -f1)"
+    echo "sync_rip_sha256=$(sha256sum "$d/sync_rip.csv" | cut -d' ' -f1)"
+  } > "$d/manifest.txt"
+  tar -czf "$d.tar.gz" -C "$d" manifest.txt sync_mng.csv sync_rip.csv && rm -rf "$d"
+}
+
+# ---------------------------------------------------------------------------
+# Load a checked bundle into new tables and swap them in, in one transaction.
+import_bundle() {  # dir sender exported_epoch data_as_of terminals registrations
+  local d="$1"
+  chgrp -R postgres "$d"; chmod 750 "$d"; chmod 640 "$d"/*.csv
+  # psql's \copy reads the files as the client (postgres user), and takes no variables, so the
+  # (mktemp-generated) paths are written into the script.
+  sed -e "s|@MNG_FILE@|$d/sync_mng.csv|" -e "s|@RIP_FILE@|$d/sync_rip.csv|" > "$d/import.sql" <<'SQL'
+BEGIN;
+CREATE TABLE public.sync_mng_next (
+  last_mod_time timestamp    NOT NULL,
+  target_cs     char(8)      NOT NULL,
+  user_cs       char(8)      NOT NULL,
+  regist_rp_cs  char(8)      NOT NULL,
+  zonerp_cs     char(8)      NOT NULL,
+  pc_hostname   varchar(128) NOT NULL,
+  del_flg       boolean      NOT NULL DEFAULT false
+);
+CREATE TABLE public.sync_rip_next (
+  user_cs       char(8)      NOT NULL,
+  regist_rp_cs  char(8)      NOT NULL,
+  del_flg       boolean      NOT NULL DEFAULT false
+);
+\copy public.sync_mng_next (last_mod_time, target_cs, user_cs, regist_rp_cs, zonerp_cs, pc_hostname) FROM '@MNG_FILE@' WITH (FORMAT csv)
+\copy public.sync_rip_next (user_cs, regist_rp_cs) FROM '@RIP_FILE@' WITH (FORMAT csv)
+
+SELECT (SELECT count(*) FROM public.sync_mng_next) = :term
+   AND (SELECT count(*) FROM public.sync_rip_next) = :reg AS counts_ok \gset
+\if :counts_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'loaded row counts do not match the manifest'; END $$;
+\endif
+
+ALTER TABLE public.sync_mng_next ADD CONSTRAINT sync_mng_next_pkey PRIMARY KEY (target_cs);
+CREATE INDEX sync_mng_next_user   ON public.sync_mng_next (user_cs, regist_rp_cs);
+CREATE INDEX sync_mng_next_pcname ON public.sync_mng_next (upper(pc_hostname) text_pattern_ops);
+ALTER TABLE public.sync_rip_next ADD CONSTRAINT sync_rip_next_pkey PRIMARY KEY (user_cs, regist_rp_cs);
+ANALYZE public.sync_mng_next;
+ANALYZE public.sync_rip_next;
+
+-- Swap: readers wait a moment here instead of ever seeing missing or partial tables.
+DROP TABLE IF EXISTS public.sync_mng CASCADE;
+DROP TABLE IF EXISTS public.sync_rip CASCADE;
+ALTER TABLE public.sync_mng_next RENAME TO sync_mng;
+ALTER TABLE public.sync_rip_next RENAME TO sync_rip;
+ALTER TABLE public.sync_mng RENAME CONSTRAINT sync_mng_next_pkey TO sync_mng_pkey;
+ALTER TABLE public.sync_rip RENAME CONSTRAINT sync_rip_next_pkey TO sync_rip_pkey;
+ALTER INDEX public.sync_mng_next_user   RENAME TO sync_mng_user;
+ALTER INDEX public.sync_mng_next_pcname RENAME TO sync_mng_pcname;
+GRANT SELECT ON public.sync_mng, public.sync_rip TO :"role";
+
+UPDATE public.feed_status SET live = false, live_since = NULL, confirmed_at = NULL,
+       last_result = 'imported; later replaced by newer data from ' || :'sender'
+ WHERE live AND sender <> :'sender';
+INSERT INTO public.feed_status AS f (sender, last_upload, last_export, last_result, data_as_of, terminals,
+                                     registrations, live, live_since, confirmed_at)
+VALUES (:'sender', now(), to_timestamp(:'exported'), 'imported: now live', :'asof'::timestamp, :term, :reg,
+        true, now(), to_timestamp(:'exported'))
+ON CONFLICT (sender) DO UPDATE SET
+  last_upload = now(), last_export = EXCLUDED.last_export, last_result = EXCLUDED.last_result,
+  data_as_of = EXCLUDED.data_as_of, terminals = EXCLUDED.terminals, registrations = EXCLUDED.registrations,
+  live = true, live_since = CASE WHEN f.live THEN f.live_since ELSE now() END, confirmed_at = EXCLUDED.confirmed_at;
+COMMIT;
+SQL
+  chgrp postgres "$d/import.sql"; chmod 640 "$d/import.sql"
+  psql_db -v sender="$2" -v exported="$3" -v asof="$4" -v term="$5" -v reg="$6" -v role="$WEB_ROLE" -f "$d/import.sql"
+}
+
+# The live data is still the newest there is: note that a fresh export confirms it.
+confirm_live() {  # sender exported_epoch
+  psql_db -v exported="$2" <<'SQL'
+UPDATE public.feed_status SET confirmed_at = greatest(confirmed_at, to_timestamp(:'exported')) WHERE live;
+SQL
+}
+
+live_asof() { psql_db -At -c "SELECT coalesce(to_char(data_as_of, 'YYYY-MM-DD HH24:MI:SS'), '') FROM public.feed_status WHERE live" 2>/dev/null; }
+
+publish_timestamp() {  # exported_epoch sender  (backup.ts: fallback for the site, same format as before)
+  local f="$WEBROOT/backup.ts"
+  [ -d "$WEBROOT" ] || return 0
+  printf '%s-%s\n' "$(date -d "@$1" '+%a %b %e %I:%M:%S %p %Z %Y')" "$2" > "$f.new" && chmod 644 "$f.new" && mv -f "$f.new" "$f"
+  command -v restorecon >/dev/null && restorecon "$f"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+ensure_schema || { log "ERROR: could not prepare the database"; exit 1; }
+
+# 1. Collect the newest upload from each gateway.
+declare -a cands=()
+for inc in "$FEED_ROOT"/feed-*/incoming; do
+  [ -d "$inc" ] || continue
+  sender=${inc#"$FEED_ROOT"/feed-}; sender=${sender%/incoming}
+  [[ "$sender" =~ ^[a-z0-9]{2,16}$ ]] || continue
+  mapfile -t files < <(find "$inc" -maxdepth 1 -type f -name '*.tar.gz' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+  [ "${#files[@]}" -gt 0 ] || continue
+  for old in "${files[@]:1}"; do rm -f "$old"; done             # superseded
+  mv -f "${files[0]}" "$TMP/$sender.tar.gz" && cands+=("$sender")
+done
+msg=$(convert_legacy "$TMP/$LEGACY_SENDER"); rc=$?
+if [ "$rc" -eq 0 ]; then
+  cands+=("$LEGACY_SENDER")
+elif [ "$rc" -eq 1 ]; then
+  log "$LEGACY_SENDER (legacy dump): rejected: $msg"; record "$LEGACY_SENDER" "rejected: $msg" "$(now)" "" "" ""
+fi
+[ "${#cands[@]}" -gt 0 ] || exit 0
+
+# 2. Check each; 3. pick the one with the newest data.
+best=""; best_asof=""; best_exp=0
+declare -A info=()
+for s in "${cands[@]}"; do
+  if ! out=$(check_bundle "$TMP/$s.tar.gz" "$s" "$TMP/$s"); then
+    log "$s: upload rejected: $out"; record "$s" "rejected: $out" "$(now)" "" "" ""; continue
+  fi
+  info[$s]=$out
+  IFS='|' read -r exp asof _ _ <<<"$out"
+  if [[ -z "$best" || "$asof" > "$best_asof" || ( "$asof" == "$best_asof" && "$exp" -gt "$best_exp" ) ]]; then
+    best=$s; best_asof=$asof; best_exp=$exp
+  fi
+done
+[ -n "$best" ] || exit 0
+
+live=$(live_asof)
+for s in "${!info[@]}"; do
+  IFS='|' read -r exp asof term reg <<<"${info[$s]}"
+  if [ "$s" = "$best" ] && [[ -z "$live" || "$asof" > "$live" ]]; then
+    start=$(now)
+    if out=$(import_bundle "$TMP/$s" "$s" "$exp" "$asof" "$term" "$reg" 2>&1); then
+      log "$s: imported $term terminals / $reg registrations (data as of $asof UTC) in $(( $(now) - start ))s; now live"
+      publish_timestamp "$exp" "$s"
+      cp -f "$TMP/$s.tar.gz" "$WORK/archive/$s-$(date -u -d "@$exp" +%Y%m%dT%H%M%SZ).tar.gz"
+      find "$WORK/archive" -maxdepth 1 -name "$s-*.tar.gz" -printf '%f\n' | sort -r | tail -n +$((KEEP_ARCHIVE + 1)) |
+        while read -r f; do rm -f "$WORK/archive/$f"; done
+    else
+      log "$s: import FAILED, site data unchanged: $(tr '\n' ' ' <<<"$out" | head -c 500)"
+      record "$s" "import failed: $(head -c 200 <<<"$out" | tr '\n' ' ')" "$exp" "$asof" "$term" "$reg"
+    fi
+  elif [ -n "$live" ] && [ "$asof" = "$live" ]; then
+    record "$s" "same data as the site already shows" "$exp" "$asof" "$term" "$reg"
+    confirm_live "$s" "$exp"
+  else
+    record "$s" "older than the site's data; not used" "$exp" "$asof" "$term" "$reg"
+  fi
+done
+exit 0

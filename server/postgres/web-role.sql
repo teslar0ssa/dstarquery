@@ -6,7 +6,7 @@
 -- php-fpm runs as the OS user "apache". With peer authentication over the local socket,
 -- that OS user logs in as the database role of the same name, so no password is needed
 -- or stored anywhere. The role can only read the three tables the site uses.
--- dbrestore re-grants SELECT after every restore, because restores recreate the tables.
+-- Imports re-grant SELECT on the tables they build (see server/sbin/dstarquery-import).
 
 DO $$
 BEGIN
@@ -27,5 +27,15 @@ GRANT  CONNECT ON DATABASE dstar_global TO apache;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT  USAGE  ON SCHEMA public TO apache;
 
--- The site's tables. Not unsync_user_mng (e-mail addresses, password hashes) or anything else.
-GRANT SELECT ON public.sync_mng, public.sync_rip, public.sync_gip TO apache;
+-- The site's tables only. dstarquery-import re-grants these after every import, because each
+-- import swaps in freshly built tables.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['sync_mng', 'sync_rip', 'feed_status'] LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('GRANT SELECT ON public.%I TO apache', t);
+    END IF;
+  END LOOP;
+END
+$$;

@@ -3,23 +3,68 @@
 declare(strict_types=1);
 if (!defined('DSQ')) { http_response_code(404); exit; }
 
-/** Last feed update: text from backup.ts plus its age in seconds (null if unknown). */
+/**
+ * Feed status for the header and footer:
+ *   when/from/age  the site's data: confirmed current as of when, from which gateway
+ *   gateways       each gateway's latest upload: name, seconds ago, and whether it had a problem
+ * Read from the feed_status table; falls back to backup.ts if the database can't say.
+ */
 function feed_status(): array
 {
+    static $cached = null;           // header and footer both ask; query once per page
+    if ($cached === null) {
+        $cached = load_feed_status();
+    }
+    return $cached;
+}
+
+function load_feed_status(): array
+{
+    try {
+        $rows = db_rows(
+            "SELECT sender, live, extract(epoch FROM confirmed_at)::bigint AS confirmed,
+                    extract(epoch FROM last_upload)::bigint AS uploaded, last_result
+               FROM feed_status ORDER BY live DESC, sender"
+        );
+    } catch (RuntimeException $e) {
+        $rows = [];
+    }
+    $out = ['when' => '', 'from' => '', 'sender' => '', 'age' => null, 'gateways' => []];
+    foreach ($rows as $r) {
+        $ok = !preg_match('/^(rejected|import failed)/', (string) $r['last_result']);
+        if ($r['uploaded'] !== null) {
+            $out['gateways'][] = ['name' => strtoupper($r['sender']), 'age' => max(0, time() - (int) $r['uploaded']), 'ok' => $ok];
+        }
+        if ($r['live'] === 't' && $r['confirmed'] !== null && $out['sender'] === '') {
+            $out['sender'] = $r['sender'];
+            $out['from']   = strtoupper($r['sender']);
+            $out['when']   = date('D M j, g:i A T', (int) $r['confirmed']);
+            $out['age']    = max(0, time() - (int) $r['confirmed']);
+        }
+    }
+    if ($out['sender'] !== '') {
+        return $out;
+    }
+
+    // Fallback: backup.ts looks like "Tue Dec  1 01:30:01 PM CST 2026-kf5bsz"
     $text  = trim((string) @file_get_contents(FEED_TS_FILE));
     $mtime = @filemtime(FEED_TS_FILE);
-    $when  = $text;
-    $from  = '';
-    // backup.ts looks like "Tue Dec  1 01:30:01 PM CST 2026-kf5bsz"
     if (preg_match('/^(.*\S)\s*-\s*([A-Za-z0-9()]+)$/', $text, $m)) {
-        $when = $m[1];
-        $from = strtoupper($m[2]);
+        $out['when']   = preg_replace('/\s+/', ' ', $m[1]);
+        $out['sender'] = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $m[2]));
+        $out['from']   = strtoupper($m[2]);
+    } else {
+        $out['when'] = $text;
     }
-    return [
-        'when' => preg_replace('/\s+/', ' ', $when),
-        'from' => $from,
-        'age'  => $mtime === false ? null : max(0, time() - $mtime),
-    ];
+    $out['age'] = $mtime === false ? null : max(0, time() - $mtime);
+    return $out;
+}
+
+/** [late, stale] thresholds in seconds for a gateway, from how often it normally sends. */
+function feed_thresholds(string $sender): array
+{
+    $minutes = FEED_INTERVALS[$sender] ?? FEED_DEFAULT_INTERVAL;
+    return [($minutes + 15) * 60, (3 * $minutes + 15) * 60];
 }
 
 function human_age(int $seconds): string
@@ -31,11 +76,12 @@ function human_age(int $seconds): string
 }
 
 /** Feed health from the age of the last good restore: [css class, label]. */
-function feed_health(?int $age): array
+function feed_health(?int $age, string $sender): array
 {
-    if ($age === null)            { return ['unknown', 'Status unknown']; }
-    if ($age <= FEED_LATE_AFTER)  { return ['ok', 'Up to date']; }
-    if ($age <= FEED_STALE_AFTER) { return ['late', 'Delayed']; }
+    [$late, $stale] = feed_thresholds($sender);
+    if ($age === null)   { return ['unknown', 'Status unknown']; }
+    if ($age <= $late)   { return ['ok', 'Up to date']; }
+    if ($age <= $stale)  { return ['late', 'Delayed']; }
     return ['stale', 'Out of date'];
 }
 
@@ -90,12 +136,12 @@ function page_start(string $title, string $active): void
     if ($notice !== '') {
         echo "<aside class=\"banner notice\" role=\"note\">\n$notice</aside>\n";
     }
-    if ($feed['age'] !== null && $feed['age'] > FEED_STALE_AFTER) {
+    if ($feed['age'] !== null && $feed['age'] > feed_thresholds($feed['sender'])[1]) {
         echo '<aside class="banner stale" role="alert"><p><strong>The data may be out of date.</strong> '
            . 'The last update from the gateway arrived ' . h(human_age($feed['age'])) . ".</p></aside>\n";
     }
     if ($feed['when'] !== '') {
-        [$level, $label] = feed_health($feed['age']);
+        [$level, $label] = feed_health($feed['age'], $feed['sender']);
         echo '<p class="feed"><span class="health ' . h($level) . '"><span class="dot" aria-hidden="true"></span>'
            . h($label) . '</span> Database updated <time>' . h($feed['when']) . '</time>'
            . ($feed['from'] !== '' ? ' from ' . h($feed['from']) : '')
@@ -107,6 +153,7 @@ function page_start(string $title, string $active): void
 function page_end(): void
 {
     $year = date('Y');
+    $gateways = feed_status()['gateways'];
     ?>
 </main>
 <footer class="site">
@@ -115,6 +162,13 @@ function page_end(): void
       <a href="https://status.ke5bms.com">Status page</a>
       <a href="http://www.dstarusers.org">DstarUsers.org</a>
     </p>
+<?php if ($gateways): ?>
+    <p class="gateways">Gateway feeds:
+<?php foreach ($gateways as $g): ?>
+      <span class="<?= $g['ok'] ? 'gw-ok' : 'gw-problem' ?>"><?= h($g['name']) ?> <?= h(human_age($g['age'])) ?><?= $g['ok'] ? '' : ' (problem)' ?></span>
+<?php endforeach; ?>
+    </p>
+<?php endif; ?>
     <p class="copy">© 2012–<?= h($year) ?> Dave Kleinatland, KE5BMS<br>
        Original codebase © 2009–2012 William Stillwell, KI4SWY</p>
     <details class="revisions">

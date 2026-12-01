@@ -34,16 +34,21 @@ system's setting, and a click is remembered in that browser.
 | `deploy/sudoers-dstarquery-deploy` | `/etc/sudoers.d/dstarquery-deploy` | query server |
 | `deploy/setup-server.sh` | run once by hand | query server |
 | `server/public_html/` | `/home/query/public_html/` | query server |
-| `server/sbin/dbrestore` | `/usr/local/sbin/dbrestore` (root:root, 700) | query server (root cron) |
+| `server/sbin/dstarquery-import` | `/usr/local/sbin/dstarquery-import` (root:root, 700) | query server (root cron, every 2 min) |
+| `server/sbin/dstarquery-feed-accounts` | `/usr/local/sbin/dstarquery-feed-accounts` | query server (root cron, hourly) |
+| `server/feed/senders.conf` | `/etc/dstarquery/feed-senders.conf`: which gateways may upload | query server |
+| `server/ssh/60-dstarquery-feed.conf` | `/etc/ssh/sshd_config.d/`: SFTP-only upload accounts | query server |
 | `server/cron/root.crontab` | root's crontab | query server |
 | `server/nginx/` | `/etc/nginx/` (`nginx.conf`, `default.d/php.conf`, `conf.d/php-fpm.conf`) | query server |
 | `server/postgres/pg_hba.conf` | `/var/lib/pgsql/data/pg_hba.conf` | query server |
-| `sender/dbbackup` | `/dstar/tools/dbbackup` | each sending gateway only |
-| `sender/root.crontab` | root's crontab | each sending gateway only |
+| `sender/dbbackup` | `/dstar/tools/dbbackup`: export + upload, scheduled in `/etc/cron.d/dstarquery-sender` | each sending gateway |
+| `sender/setup-sender.sh` | run once by hand on a gateway | each sending gateway |
+| `sender/legacy/` | KF5BSZ's original full-dump script (still in use there until it moves to the new sender) | KF5BSZ |
 | `db/dstar_global.schema.sql` | (reference) gateway DB schema | |
 | `tools/inventory.sh` | run by hand: `sudo bash inventory.sh` | any server, read-only snapshot for troubleshooting |
 
-`server/` is deployed only to the query server and `sender/` only to the gateways. `dbrestore` never goes to a gateway.
+`server/` is deployed only to the query server and `sender/` only to the gateways. See [docs/FEED.md](docs/FEED.md)
+for how gateway data reaches the site.
 
 ## Roadmap
 
@@ -52,9 +57,9 @@ system's setting, and a click is remembered in that browser.
 3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Done 2026-12-01.
 4. **Security fixes** from `docs/INVENTORY.md`. Done 2026-12-01: read-only database role, PHP rewrite,
    `/admins/` removed, pg_hba lockdown, unused packages removed (`deploy/server-cleanup.sh`).
-5. **New feed, tested on WD5TR first.** Per-sender upload folders, atomic uploads, only the 3 needed tables,
-   and a restore into staging followed by a switch-over. The legacy kf5bsz path keeps running unchanged until
-   the new one has proven itself. Then kf5bsz moves over.
+5. **New feed, tested on WD5TR first.** Built (docs/FEED.md): slim CSV bundles over SFTP-only accounts,
+   freshest-data-wins import with an atomic swap, per-gateway status on the site. KF5BSZ's legacy dumps
+   are accepted alongside until it moves to the new sender (half-hourly or hourly, to save its metered link).
 6. **New design.**
 7. **Build a fresh server from this repo's instructions** (EL10), switch DNS, and retire this one.
    This also proves anyone can run their own copy.

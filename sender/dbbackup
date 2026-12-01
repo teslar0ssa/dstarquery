@@ -1,13 +1,103 @@
 #!/bin/bash
-# dump current DB to /backup/tmp/backup.tar
-/usr/bin/pg_dump -U dstar dstar_global -Ft  -f /backup/tmp/backup.tar
+# dbbackup - export this gateway's D*STAR registration data for the query site and upload it.
+#
+# Installed as /dstar/tools/dbbackup (root:root, 700) on each sending gateway by setup-sender.sh,
+# and run from /etc/cron.d/dstarquery-sender. Settings: /etc/dstarquery-sender.conf.
+#   dbbackup             export and upload
+#   dbbackup --dry-run   export only; show what would be sent
+# Logs: journalctl -t dstarquery-sender
+#
+# Sends only what the site uses (a few MB compressed): per terminal its callsign, user, gateway,
+# last RF heard, PC name and time; per user the gateways they're registered at. Nothing else
+# leaves the gateway: no IP addresses, no gateway user table, no other tables.
+# Upload: SFTP to the gateway's own upload account, as <name>.part, renamed when complete.
 
-# create backup tag for notification
-touch /backup/tmp/backup.tmp
-date | tr -d '\n' > /backup/tmp/backup.ts
-echo '-kf5bsz' >> /backup/tmp/backup.ts
+set -euo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# transfer files to machine that will hold backup
-scp -i /root/.ssh/id_rsa /backup/tmp/backup.tar kf5bsz@query.ke5bms.com:/backup/tmp/backup.tar
-scp -i /root/.ssh/id_rsa /backup/tmp/backup.tmp kf5bsz@query.ke5bms.com:/backup/tmp/backup.tmp
-scp -i /root/.ssh/id_rsa /backup/tmp/backup.ts kf5bsz@query.ke5bms.com:/backup/tmp/backup.ts
+CONF=/etc/dstarquery-sender.conf
+SENDER=""                                   # this gateway's name, e.g. wd5tr
+QUERY_HOST=query.ke5bms.com
+QUERY_PORT=22
+KEY=/root/.ssh/dstarquery_feed
+KNOWN_HOSTS=/root/.ssh/dstarquery_known_hosts
+DB=dstar_global
+DB_USER=dstar
+MIN_ROWS=1000
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+log() { logger -t dstarquery-sender -- "$*"; echo "$*" >&2; }   # cron discards stderr; the journal keeps it
+die() { log "ERROR: $*"; exit 1; }
+
+[[ "$SENDER" =~ ^[a-z0-9]{2,16}$ ]] || die "SENDER is not set in $CONF (run setup-sender.sh)"
+mode=upload
+[ "${1:-}" = --dry-run ] && mode=dry
+
+# The newest PostgreSQL client on this machine (PGDG installs under /usr/pgsql-NN).
+PSQL=""
+for p in /usr/pgsql-*/bin/psql; do [ -x "$p" ] && PSQL=$p; done      # globs sort, so the newest wins
+[ -n "$PSQL" ] || PSQL=$(command -v psql) || die "psql not found"
+
+WORK=/var/tmp/dstarquery-sender
+install -d -m 700 "$WORK"
+exec 9>"$WORK/.lock"
+flock -n 9 || die "previous run still busy"
+dir=$(mktemp -d "$WORK/export.XXXXXX")
+trap 'rm -rf "$dir"' EXIT
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+exported_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+# Both tables from one consistent snapshot. last_mod_time goes first (never quoted in CSV),
+# pc_hostname last (the only column that can contain commas).
+counts=$("$PSQL" -X -q -A -t -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB" <<SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+\\copy (SELECT last_mod_time, target_cs, user_cs, regist_rp_cs, zonerp_cs, pc_hostname FROM sync_mng WHERE NOT del_flg ORDER BY target_cs) TO '$dir/sync_mng.csv' WITH (FORMAT csv)
+\\copy (SELECT user_cs, regist_rp_cs FROM sync_rip WHERE NOT del_flg ORDER BY user_cs, regist_rp_cs) TO '$dir/sync_rip.csv' WITH (FORMAT csv)
+SELECT (SELECT count(*) FROM sync_mng WHERE NOT del_flg) || ' ' || (SELECT count(*) FROM sync_rip WHERE NOT del_flg);
+COMMIT;
+SQL
+) || die "export from $DB failed"
+read -r mng_rows rip_rows <<<"$(tail -n1 <<<"$counts")"
+[[ "$mng_rows" =~ ^[0-9]+$ && "$rip_rows" =~ ^[0-9]+$ ]] || die "could not count exported rows"
+[ "$mng_rows" -ge "$MIN_ROWS" ] || die "only $mng_rows terminal records in $DB; not sending (is the gateway's sync working?)"
+
+{
+  echo "format=1"
+  echo "sender=$SENDER"
+  echo "exported_at=$exported_at"
+  echo "generator=dbbackup-v2"
+  echo "sync_mng_rows=$mng_rows"
+  echo "sync_rip_rows=$rip_rows"
+  echo "sync_mng_sha256=$(sha256sum "$dir/sync_mng.csv" | cut -d' ' -f1)"
+  echo "sync_rip_sha256=$(sha256sum "$dir/sync_rip.csv" | cut -d' ' -f1)"
+} > "$dir/manifest.txt"
+
+name="$SENDER-$stamp.tar.gz"
+tar -czf "$dir/$name" -C "$dir" manifest.txt sync_mng.csv sync_rip.csv
+size=$(du -h "$dir/$name" | cut -f1)
+
+if [ "$mode" = dry ]; then
+  cp "$dir/$name" "$WORK/$name"
+  echo "Dry run: $mng_rows terminals, $rip_rows registrations, $size compressed."
+  echo "Bundle kept for inspection: $WORK/$name"
+  exit 0
+fi
+
+# Upload: clear leftovers (an unfinished .part, or a bundle the server hasn't taken yet: this one is newer),
+# then send under a temporary name and rename it, so the server never sees a partial file.
+if ! out=$(sftp -q -b - -i "$KEY" -P "$QUERY_PORT" \
+              -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=30 -o ServerAliveInterval=15 \
+              "feed-$SENDER@$QUERY_HOST" 2>&1 <<SFTP
+-rm *.part
+-rm *.tar.gz
+put $dir/$name $name.part
+rename $name.part $name
+SFTP
+); then
+  die "upload to $QUERY_HOST failed: $(tr '\n' ' ' <<<"$out" | head -c 300)"
+fi
+log "sent $mng_rows terminals, $rip_rows registrations ($size) to $QUERY_HOST"

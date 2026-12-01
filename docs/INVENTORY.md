@@ -82,7 +82,7 @@ The database (`db/dstar_global.schema.sql`, schema only):
    database and a shell as `postgres` (via `COPY … PROGRAM`).
 3. **High (FIXED: `dbrestore` strips it to timestamp characters, and the rewrite no longer `include`s it): the uploaded timestamp file runs as PHP.** `index.php` uses `include('backup.ts')`, so anything the
    sender puts in that file runs as code in the web app.
-4. **Medium: personal data is copied with no need for it.** The full dump brings over `unsync_user_mng`
+4. **Medium (FIXED by feed v2 for new senders; KF5BSZ's legacy dump is converted on arrival and the extra tables dropped): personal data is copied with no need for it.** The full dump brings over `unsync_user_mng`
    (e-mail addresses and password hashes) and users' PC IP addresses (`sync_mng.pc_ipaddr`). The site needs only
    `sync_mng`, `sync_rip` and `sync_gip`, and not their IP columns.
 5. **Medium: no updates since June 2022.** Upstream support for PHP 8.0 (Nov 2023) and PostgreSQL 13
@@ -92,7 +92,7 @@ The database (`db/dstar_global.schema.sql`, schema only):
    echoed into the HTML as-is. SQL is built by joining strings. User input is restricted to `A-Z0-9` by a regex,
    so I found no direct SQL injection, but `termcount()` joins values read from the database straight into a query.
 7. **Medium (FIXED: removed; `/admins/` now redirects to the main lookup): the "admin only" page is public** at `/admins/`.
-8. **Low/ops: the feed is fragile.** Lookups fail while a restore runs, because the tables are dropped first. Uploads
+8. **Low/ops (FIXED by feed v2, see docs/FEED.md): the feed is fragile.** Lookups fail while a restore runs, because the tables are dropped first. Uploads
    aren't atomic, and nothing is checked or logged. The fixed filenames make a second sender impossible.
 9. **Low (HTTPS FIXED 2026-12-01): no HTTPS; `expose_php` on; callook.info fetched over plain HTTP on every lookup.**
    HTTPS now comes from Let's Encrypt with auto-renewal; HTTP redirects to HTTPS; HSTS is on; nginx hides the
