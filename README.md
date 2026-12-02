@@ -1,77 +1,113 @@
-# D*STAR Information Query (query.ke5bms.com)
+# D*STAR Information Query
 
-Callsign ↔ registered-terminal and PC-name lookup for the D*STAR network, fed by D*STAR gateways.
+**Look up what the D*STAR network has registered for a ham radio callsign**: which gateways hold its
+registration, each of its terminals, where each was last heard on RF, and its PC name. Live at
+**https://query.ke5bms.com**.
 
-**Status:** running at https://query.ke5bms.com, deployed from this repo on every push to `main`
-([docs/DEPLOY.md](docs/DEPLOY.md)). Gateways feed it as described in [docs/FEED.md](docs/FEED.md).
-[docs/CHANGELOG.md](docs/CHANGELOG.md) tells how it got here; [docs/INVENTORY.md](docs/INVENTORY.md)
-records how the original site ran. A setup guide for running your own copy is coming next.
+It's useful to D*STAR users checking their own registration, and to gateway administrators diagnosing
+registration problems or making sure a new request isn't a duplicate. A second lookup finds the callsign
+behind a PC name.
 
-Original codebase © 2009–2012 William Stillwell, KI4SWY; rewrite and maintenance by Dave Kleinatland, KE5BMS.
+<p>
+  <img src="docs/images/lookup-desktop.png" alt="A callsign lookup in the Clean look, light mode: licence details on the left, the gateways the callsign is registered at and its three terminals on the right" width="640">
+  <img src="docs/images/lookup-phone.png" alt="The same lookup on a phone in the Console look, dark mode" width="200">
+</p>
+
+*(Sample data for the placeholder callsign N0CALL.)*
+
+## Features
+
+- **Callsign and PC-name lookups** from the D*STAR registration database, with licence details for US
+  callsigns from [callook.info](https://callook.info). Times show in each visitor's own time zone.
+- **Fed by several gateways at once.** Each sends a small export (a few MB) over SFTP every 15–60 minutes.
+  The site shows the preferred gateway's data while it's current, and switches to a backup automatically
+  if it falls behind or goes quiet. Every upload is checked before it's used, and the new data is swapped
+  in all at once, so lookups never see a half-loaded database.
+- **Feed health at a glance:** a status dot for the site and for each gateway (● up to date, ▲ delayed,
+  ■ out of date), plus a warning banner if the data gets stale.
+- **Display settings:** Clean or Console look, light or dark (or match the device), and standard,
+  color-blind-friendly or high-contrast colors. All combinations meet WCAG AA contrast. Works on phones.
+- **Site stats** without tracking: daily visitors, searches, busiest hours and where visitors come from,
+  counted from the web server's own logs. No cookies, and no IP addresses or searched callsigns are kept.
+- **Easy to run:** the banner and revision history are text files you can edit on GitHub. Changes to the
+  site deploy about a minute after they're pushed, with a health check and automatic rollback.
+- **Small and locked down:** plain PHP and one small script, no frameworks or web fonts, a strict
+  Content-Security-Policy, a read-only database login, and upload accounts limited to SFTP into one folder.
+  query.ke5bms.com runs on a server with 2 GB of RAM.
+
+## Run your own copy
+
+[docs/SETUP.md](docs/SETUP.md) walks through it: a small AlmaLinux/Rocky Linux server, one or more ICOM
+D*STAR gateways you administer, and a fork of this repo for automatic deploys.
+
+## How it works
+
+```
+ ICOM gateway(s)                                   Query server
+ ─────────────────                                 ─────────────────────────────────────────────
+ sender/dbbackup (cron)                            dstarquery-import (cron, every 2 min)
+   exports 2 tables as CSV + checksums ── SFTP ──►   checks uploads, picks the preferred current data,
+                                                     swaps it into PostgreSQL in one transaction
+                                                   nginx + PHP-FPM: the website (read-only database login)
+ GitHub                                            dstarquery-stats (cron, hourly): usage from nginx's logs
+   push to main ── Actions: checks ── ssh ───────► dstarquery-deploy: web files, health check, rollback;
+                                                     system files only after an admin reviews them
+```
+
+| Document | What's in it |
+|---|---|
+| [docs/SETUP.md](docs/SETUP.md) | Setting up your own copy, from a bare server |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | How pushes reach the server, applying system-file changes, rollbacks |
+| [docs/FEED.md](docs/FEED.md) | The gateway feed: what's sent, checks, preference and failover, adding a gateway |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | How the project got here, change by change |
+| [docs/INVENTORY.md](docs/INVENTORY.md) | How the original site ran before the rewrite (historical) |
 
 ## Editing the banner and revision history
 
-Both are plain text files. Edit them on GitHub: open the file, click the pencil icon, change it, then
-**Commit changes**. The site updates about a minute later, and works from a phone too.
+Both are plain text files. On GitHub, open the file, click the pencil icon, make the change and **Commit
+changes**. The site updates about a minute later; this works from a phone too.
 
-- **Banner:** [`server/public_html/content/notice.txt`](server/public_html/content/notice.txt). Whatever
-  isn't a `#` comment line shows in a yellow box at the top of every page; leave it empty to hide it.
+- **Banner:** [`server/public_html/content/notice.txt`](server/public_html/content/notice.txt). Lines that
+  aren't `#` comments show in a box at the top of every page; leave it empty to hide the box.
 - **Revision history:** [`server/public_html/content/history.txt`](server/public_html/content/history.txt).
   Add a line at the top, like `12/24/2026 - What changed.`
 
-Next to "Database updated" a dot shows feed health, judged by each gateway's own send interval
-(`FEED_INTERVALS` in `server/public_html/inc/bootstrap.php`): ● **Up to date**, ▲ **Delayed** (one
-send missed), ■ **Out of date** (several missed; a "data may be out of date" banner also appears).
-The footer shows the same dot for every gateway.
-
-The header's settings button lets visitors pick a look (Clean or Console), light or dark (or match
-their device), and standard, color-blind-friendly or high-contrast colors; the sun/moon button is a
-shortcut for light/dark. Choices are remembered in that browser. The footer links to **Site stats**,
-counted hourly from the web server's logs (no cookies, no IP addresses kept).
-
-## Layout
+## Repository layout
 
 | Path | Installed to | Runs on |
 |---|---|---|
-| `.github/workflows/deploy.yml` | GitHub Actions: checks every PR and push; deploys `main` | GitHub |
-| `deploy/dstarquery-deploy` | `/usr/local/sbin/dstarquery-deploy` (root:root, 700) | query server |
-| `deploy/sudoers-dstarquery-deploy` | `/etc/sudoers.d/dstarquery-deploy` | query server |
-| `deploy/setup-server.sh` | run once by hand | query server |
-| `server/public_html/` | `/home/query/public_html/` | query server |
-| `server/sbin/dstarquery-import` | `/usr/local/sbin/dstarquery-import` (root:root, 700) | query server (root cron, every 2 min) |
-| `server/sbin/dstarquery-feed-accounts` | `/usr/local/sbin/dstarquery-feed-accounts` | query server (root cron, hourly) |
-| `server/feed/senders.conf.example` | format for `/etc/dstarquery/feed-senders.conf` (which gateways may upload; kept only on the server) | query server |
+| `server/public_html/` | `/home/query/public_html/`: the website (PHP 8.0 or later) | query server |
+| `server/sbin/dstarquery-import` | `/usr/local/sbin/`: loads gateway uploads (root cron, every 2 min) | query server |
+| `server/sbin/dstarquery-feed-accounts` | `/usr/local/sbin/`: SFTP accounts for the gateways (root cron, hourly) | query server |
+| `server/sbin/dstarquery-stats` | `/usr/local/sbin/`: usage counts for the stats page (root cron, hourly) | query server |
+| `server/feed/senders.conf.example` | format of `/etc/dstarquery/feed-senders.conf`, the gateway list (kept only on the server) | query server |
+| `server/nginx/` | `/etc/nginx/`: HTTPS site, security headers, PHP | query server |
+| `server/postgres/` | `pg_hba.conf` (database logins) and `web-role.sql` (the website's read-only login) | query server |
 | `server/ssh/60-dstarquery-feed.conf` | `/etc/ssh/sshd_config.d/`: SFTP-only upload accounts | query server |
-| `server/sbin/dstarquery-stats` | `/usr/local/sbin/`: hourly usage counts from nginx's logs for `stats.php` (no IPs kept) | query server |
-| `server/logrotate/nginx` | `/etc/logrotate.d/nginx`: daily rotation of the web server's logs, two weeks kept | query server |
+| `server/logrotate/nginx` | `/etc/logrotate.d/nginx`: daily log rotation, two weeks kept | query server |
 | `server/cron/root.crontab` | root's crontab | query server |
-| `server/nginx/` | `/etc/nginx/` (`nginx.conf`, `default.d/php.conf`, `conf.d/php-fpm.conf`) | query server |
-| `server/postgres/pg_hba.conf` | `/var/lib/pgsql/data/pg_hba.conf` | query server |
-| `sender/dbbackup` | `/dstar/tools/dbbackup`: export + upload, scheduled in `/etc/cron.d/dstarquery-sender` | each sending gateway |
-| `sender/setup-sender.sh` | run once by hand on a gateway | each sending gateway |
-| `db/dstar_global.schema.sql` | (reference) gateway DB schema | |
-| `tools/inventory.sh` | run by hand: `sudo bash inventory.sh` | any server, read-only snapshot for troubleshooting |
+| `deploy/` | the deploy tool and its sudoers rule, plus one-time setup scripts | query server |
+| `.github/workflows/deploy.yml` | checks every pull request; deploys `main` | GitHub Actions |
+| `sender/` | `dbbackup` (export and upload) and `setup-sender.sh` (one-time setup) | each gateway |
+| `db/dstar_global.schema.sql` | reference: the ICOM gateway database schema | |
+| `tools/inventory.sh` | read-only snapshot of a server, for troubleshooting | any server |
 
-`server/` is deployed only to the query server and `sender/` only to the gateways. See [docs/FEED.md](docs/FEED.md)
-for how gateway data reaches the site.
+## Contributing
+
+Issues and pull requests are welcome. Pull requests get the same checks as deploys (`php -l` and
+shellcheck). A few house rules keep the site small: no frameworks, build steps or web fonts; PHP must
+run on 8.0; no inline styles or scripts (the Content-Security-Policy forbids them); and anything shown on a
+page must pass WCAG AA contrast in every display setting.
 
 ## Roadmap
 
-1. **Patch the current server.** Done 2026-12-01 (`dnf upgrade`, reboot).
-2. **Deploy from GitHub.** A push to `main` updates the server. Done 2026-12-01.
-3. **HTTPS** for `query.ke5bms.com` (Let's Encrypt), with HTTP redirected to HTTPS. Done 2026-12-01.
-4. **Security fixes** from `docs/INVENTORY.md`. Done 2026-12-01: read-only database role, PHP rewrite,
-   `/admins/` removed, pg_hba lockdown, unused packages removed (`deploy/server-cleanup.sh`).
-5. **New feed.** Done 2026-12-01 (docs/FEED.md): slim CSV bundles over SFTP-only accounts,
-   freshest-data-wins import with an atomic swap, standby failover, per-gateway status on the site.
-   WD5TR is the primary (every 15 minutes); KF5BSZ is the standby (hourly, to save its metered link).
-   The old full-dump upload path was retired the same day.
-6. **New design.** Done 2026-12-01: Clean and Console looks, display settings, accessible palettes, site stats.
-7. **Build a fresh server from this repo's instructions** (EL10), switch DNS, and retire this one.
-   This also proves anyone can run their own copy.
+- Move query.ke5bms.com to a fresh EL10 server built with [docs/SETUP.md](docs/SETUP.md), which also
+  proves the guide.
 
-### Public release
+## Credits and license
 
-Published 2026-12-01 with its full history, except that a home hostname which appeared in two example
-lines of one early commit was replaced with `home.example.net`. Site-specific settings stay out of git:
-the gateway list (`/etc/dstarquery/feed-senders.conf`) lives only on the server.
+Original codebase © 2009–2012 William Stillwell, KI4SWY. Rewrite and maintenance © 2012–2026 Dave
+Kleinatland, KE5BMS. Released under the [MIT License](LICENSE).
+
+The repository was published on 2026-12-01 with its full history, except that a home hostname which
+appeared in two example lines of one early commit was replaced with `home.example.net`.

@@ -1,5 +1,7 @@
 # Deploying to the query server
 
+Setting up a new server? Start with [SETUP.md](SETUP.md); this page covers day-to-day deploys.
+
 ## How it works
 
 ```
