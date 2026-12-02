@@ -1,0 +1,17 @@
+# /etc/logrotate.d/nginx on the query server. Managed in git: server/logrotate/nginx.
+# Rotated daily (by logrotate.timer, around midnight) so each file holds about a day; old logs are
+# compressed and kept two weeks. dstarquery-stats keeps the daily totals for the stats page indefinitely.
+/var/log/nginx/*.log {
+    daily
+    rotate 14
+    dateext
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 0640 root root
+    sharedscripts
+    postrotate
+        /bin/kill -USR1 $(cat /run/nginx.pid 2>/dev/null) 2>/dev/null || true
+    endscript
+}
