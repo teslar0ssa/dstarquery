@@ -247,6 +247,10 @@ details summary { cursor: pointer; color: var(--link); }
 .tile .label { color: var(--text); font-size: .9rem; }
 .tile small { color: var(--muted); font-size: .8rem; }
 .today { margin: -.5rem 0 0; color: var(--muted); font-size: .9rem; }
+.stats-intro .updated { margin: .4rem 0 0; color: var(--muted); font-size: .85rem; }
+.stats-intro .updated time { color: var(--text); }
+h2.period { margin: .5rem 0 -.5rem; font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-spacing); text-transform: var(--label-case); color: var(--label-color); }
+h2.period .count { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
 .chart-box { padding: .5rem 1.5rem 1rem; }
 .chart { display: block; width: 100%; height: 9rem; border-bottom: 1px solid var(--border); }
 .chart .bar { fill: var(--accent); }
