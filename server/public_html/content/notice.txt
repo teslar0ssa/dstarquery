@@ -7,4 +7,6 @@
 #  - Leave everything below empty (or only # lines) to hide the banner.
 #  - A blank line starts a new paragraph. Web addresses become links automatically.
 #
-We're back! 29-NOV-26: We lost the router for this over Thanksgiving, but it's back online now! Sorry for the outage.
+01-DEC-26: Welcome to the new D*STAR Information Query! The site has been rebuilt from the ground up: secure HTTPS, a fresh look that works on phones, and light or dark mode. The settings button at the top lets you pick a style, plus color-blind-friendly or high-contrast colors. Times now show in your own time zone.
+
+Behind the scenes, two gateways now feed the database (WD5TR every 15 minutes, with KF5BSZ as automatic backup), and the dot at the top shows how fresh the data is. See how the site is used under Site stats at the bottom. The site is now open source: https://github.com/teslar0ssa/dstarquery
