@@ -315,6 +315,16 @@ apply_system() {
     log "database check passed (postgres and the website can both log in)"
   fi
   log "done. Previous versions saved in $bk"
+  # If the deploy tool just updated itself, check again with the new version: its list of system
+  # files may include ones the old version didn't know about (a newly added script, say).
+  if [ -z "${DSQ_SECOND_PASS:-}" ]; then
+    for entry in "${CHANGED[@]}"; do
+      if [[ "$entry" == "deploy/dstarquery-deploy|"* ]]; then
+        log "the deploy tool itself was updated; checking again with the new version"
+        DSQ_SECOND_PASS=1 exec /usr/local/sbin/dstarquery-deploy --apply-system "$id"
+      fi
+    done
+  fi
 }
 
 show_status() {
