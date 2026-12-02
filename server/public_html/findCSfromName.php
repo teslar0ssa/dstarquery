@@ -47,6 +47,7 @@ if ($raw === '') {
         exit;
     }
 
+    header('X-DSQ-Result: ' . ($rows ? 'found' : 'none'));   // for the stats (not sent to browsers)
     if (!$rows) {
         message('empty', 'No PC names start with <strong>' . h($q) . '</strong>.');
     } else {
