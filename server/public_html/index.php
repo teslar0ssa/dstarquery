@@ -159,7 +159,7 @@ if ($raw === '') {
       <tbody>
 <?php foreach ($repeaters as $r): ?>
         <tr>
-          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?><?= $gw($r['repeater']) === 'REGIST' ? ' <span class="count">central registration gateway</span>' : '' ?></td>
+          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?><?= $gw($r['repeater']) === 'REGIST' ? '<span class="gw-note">central registration gateway</span>' : '' ?></td>
           <td class="num"><?= (int) $r['terminals'] ?></td>
 <?php if ($gw($r['repeater']) === 'REGIST'): ?>
           <td class="num link"><a href="https://regist.dstargateway.org/" title="The central registration gateway"><span class="link-text">regist.dstargateway.org </span>↗</a></td>

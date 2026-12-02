@@ -227,6 +227,8 @@ tbody tr { border-top: 1px solid var(--rule); }
 td.cs { font-family: var(--mono); font-weight: 700; letter-spacing: .05em; white-space: pre; }
 .data td.cs:first-child { color: var(--accent); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A note under a gateway callsign: its own line, and it wraps (the callsign cell keeps exact spacing). */
+td.cs .gw-note { display: block; white-space: normal; font-family: var(--ui); font-weight: 400; font-size: .8rem; letter-spacing: 0; color: var(--muted); }
 .nowrap { white-space: nowrap; }
 .badge {
   display: inline-block; margin-left: .6rem; padding: .1rem .55rem; border: 1px solid var(--badge-border); border-radius: 4px;
