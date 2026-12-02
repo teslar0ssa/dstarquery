@@ -1,10 +1,13 @@
 # D*STAR Information Query (query.ke5bms.com)
 
-Callsign ↔ registered-terminal and PC-name lookup for the D*STAR network, fed by gateway database dumps.
+Callsign ↔ registered-terminal and PC-name lookup for the D*STAR network, fed by D*STAR gateways.
 
-**Status: baseline + deploy pipeline.** The site files are exact copies of what was running on 2026-12-01.
-See [docs/INVENTORY.md](docs/INVENTORY.md) for how it all fits together and what needs fixing, and
-[docs/DEPLOY.md](docs/DEPLOY.md) for how pushes to `main` reach the server.
+**Status:** running at https://query.ke5bms.com, deployed from this repo on every push to `main`
+([docs/DEPLOY.md](docs/DEPLOY.md)). Gateways feed it as described in [docs/FEED.md](docs/FEED.md).
+[docs/CHANGELOG.md](docs/CHANGELOG.md) tells how it got here; [docs/INVENTORY.md](docs/INVENTORY.md)
+records how the original site ran. A setup guide for running your own copy is coming next.
+
+Original codebase © 2009–2012 William Stillwell, KI4SWY; rewrite and maintenance by Dave Kleinatland, KE5BMS.
 
 ## Editing the banner and revision history
 
@@ -16,14 +19,15 @@ Both are plain text files. Edit them on GitHub: open the file, click the pencil 
 - **Revision history:** [`server/public_html/content/history.txt`](server/public_html/content/history.txt).
   Add a line at the top, like `12/24/2026 - What changed.`
 
-Next to "Database updated" a dot shows feed health. Gateways send every 30 minutes:
-🟢 **Up to date** means the last good restore was within 35 minutes; 🟡 **Delayed** means one or two
-syncs were missed (up to 95 minutes); 🔴 **Out of date** means three or more were missed, and a red
-"data may be out of date" banner also appears. The thresholds are `FEED_LATE_AFTER` and
-`FEED_STALE_AFTER` in `server/public_html/inc/bootstrap.php`.
+Next to "Database updated" a dot shows feed health, judged by each gateway's own send interval
+(`FEED_INTERVALS` in `server/public_html/inc/bootstrap.php`): ● **Up to date**, ▲ **Delayed** (one
+send missed), ■ **Out of date** (several missed; a "data may be out of date" banner also appears).
+The footer shows the same dot for every gateway.
 
-A sun/moon button in the header switches between light and dark mode. Visitors start with their
-system's setting, and a click is remembered in that browser.
+The header's settings button lets visitors pick a look (Clean or Console), light or dark (or match
+their device), and standard, color-blind-friendly or high-contrast colors; the sun/moon button is a
+shortcut for light/dark. Choices are remembered in that browser. The footer links to **Site stats**,
+counted hourly from the web server's logs (no cookies, no IP addresses kept).
 
 ## Layout
 
@@ -61,15 +65,12 @@ for how gateway data reaches the site.
    freshest-data-wins import with an atomic swap, standby failover, per-gateway status on the site.
    WD5TR is the primary (every 15 minutes); KF5BSZ is the standby (hourly, to save its metered link).
    The old full-dump upload path was retired the same day.
-6. **New design.**
+6. **New design.** Done 2026-12-01: Clean and Console looks, display settings, accessible palettes, site stats.
 7. **Build a fresh server from this repo's instructions** (EL10), switch DNS, and retire this one.
    This also proves anyone can run their own copy.
 
-### Before making the repo public (1.0)
+### Public release
 
-- Publish with a fresh, squashed history (or scrub it with `git filter-repo`). `docs/INVENTORY.md` in the
-  current history contains this server's IP and its security findings.
-- Check the history for hostnames, keys and passwords. Known: an early commit had a home hostname in two
-  example lines, and `docs/INVENTORY.md` has the query server's IP. A fresh squashed history drops both.
-- Site-specific settings stay out of git: `/etc/dstarquery/feed-senders.conf` lives only on the server.
-- Add a setup guide for people running their own copy. (The LICENSE, MIT, is already in place.)
+Published 2026-12-01 with its full history, except that a home hostname which appeared in two example
+lines of one early commit was replaced with `home.example.net`. Site-specific settings stay out of git:
+the gateway list (`/etc/dstarquery/feed-senders.conf`) lives only on the server.
