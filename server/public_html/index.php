@@ -70,6 +70,8 @@ if ($raw === '') {
         exit;
     }
 
+    header('X-DSQ-Result: ' . ($repeaters || $terminals ? 'found' : 'none'));   // for the stats (not sent to browsers)
+
     // One-line summary under the callsign, e.g. "3 terminals · 2 gateways · home WD5TR B"
     $summary = [];
     if ($repeaters) {

@@ -42,6 +42,9 @@ header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-sr
      . "form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 
 /** Escape text for HTML. */
+// Buffer the page so a response header (X-DSQ-Result, for the stats) can be set after output starts.
+ob_start();
+
 function h(?string $s): string
 {
     return htmlspecialchars($s ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

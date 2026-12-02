@@ -3,3 +3,5 @@
 */2 * * * * /usr/local/sbin/dstarquery-import
 # Refresh gateway upload accounts and their allowed home IPs. Logs: journalctl -t dstarquery-feed-accounts
 7 * * * * /usr/local/sbin/dstarquery-feed-accounts
+# Count site usage from nginx's logs for the stats page. Logs: journalctl -t dstarquery-stats
+17 * * * * /usr/local/sbin/dstarquery-stats

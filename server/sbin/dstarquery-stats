@@ -1,0 +1,161 @@
+#!/usr/bin/python3
+"""dstarquery-stats - count how the site is used, from nginx's access logs.
+
+Installed as /usr/local/sbin/dstarquery-stats (root:root, 700); run by root's cron every hour.
+Logs: journalctl -t dstarquery-stats
+
+Reads /var/log/nginx/access.log and its recent rotated copies (access.log-YYYYMMDD[.gz]) and stores
+per-day totals in the site database (tables site_stats_daily and site_stats_referrers), which the
+public stats page (stats.php) reads. Days are calendar days in the site's time zone.
+
+Privacy: nothing about individual visitors is stored. A "visitor" is a distinct address + browser
+pair within one day; they are counted in memory (hashed with a random key that is thrown away)
+and only the count is kept. No cookies, no tracking scripts, no searched callsigns.
+
+  dstarquery-stats          recent logs (last 3 days); today and yesterday are rewritten
+  dstarquery-stats --all    every log file still on disk (first run: backfills ~10 days)
+"""
+import datetime as dt
+import glob
+import gzip
+import hashlib
+import os
+import re
+import secrets
+import subprocess
+import sys
+import urllib.parse
+import zoneinfo
+
+LOG_GLOB = os.environ.get("DSQ_STATS_LOGS", "/var/log/nginx/access.log*")   # override for testing
+DB = "dstar_global"
+WEB_ROLE = "apache"
+TZ = zoneinfo.ZoneInfo("America/Chicago")
+OWN_HOSTS = {"query.ke5bms.com", "query.ki4swy.org"}
+PAGES = {"/": "home", "/index.php": "callsign", "/findCSfromName.php": "pcname", "/stats.php": "stats"}
+
+# nginx "main" format, optionally followed by the lookup result logged from the X-DSQ-Result header.
+LINE = re.compile(
+    r'^(?P<ip>\S+) \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<method>[A-Z]+) (?P<uri>\S+)[^"]*" '
+    r'(?P<status>\d{3}) \S+ "(?P<ref>[^"]*)" "(?P<ua>[^"]*)"(?: "[^"]*")?(?: "(?P<result>[a-z-]*)")?')
+BOT = re.compile(r'bot|crawl|spider|slurp|archiver|facebookexternalhit|preview|curl|wget|python|'
+                 r'go-http|java/|libwww|httpclient|okhttp|axios|node-fetch|headless|monitor|uptime|'
+                 r'scan|check|^-?$', re.I)
+MOBILE = re.compile(r'Mobi|Android|iPhone|iPad', re.I)
+DOMAIN_OK = re.compile(r'^[a-z0-9.-]{1,100}$')
+
+
+def log(msg):
+    subprocess.run(["logger", "-t", "dstarquery-stats", "--", msg], check=False)
+    if sys.stderr.isatty():
+        print("dstarquery-stats: " + msg, file=sys.stderr)
+
+
+def open_log(path):
+    return gzip.open(path, "rt", errors="replace") if path.endswith(".gz") else open(path, errors="replace")
+
+
+def new_day():
+    return {"views": 0, "visitors": set(), "callsign": 0, "pcname": 0, "found": 0, "none": 0,
+            "mobile": 0, "bots": 0, "errors": 0, "hours": [0] * 24, "refs": {}}
+
+
+def main():
+    everything = "--all" in sys.argv[1:]
+    files = sorted(glob.glob(LOG_GLOB), key=os.path.getmtime)
+    if not files:
+        log("no access logs found")
+        return 0
+    cutoff = dt.datetime.now().timestamp() - 3 * 86400
+    use = files if everything else [f for f in files if os.path.getmtime(f) >= cutoff] or files[-1:]
+    older_exist = len(use) < len(files)
+
+    key = secrets.token_bytes(16)   # visitor hashes are meaningless outside this run
+    days = {}
+    for path in use:
+        with open_log(path) as fh:
+            for line in fh:
+                m = LINE.match(line)
+                if not m:
+                    continue
+                try:
+                    when = dt.datetime.strptime(m["time"], "%d/%b/%Y:%H:%M:%S %z").astimezone(TZ)
+                except ValueError:
+                    continue
+                d = days.setdefault(when.date(), new_day())
+                status = int(m["status"])
+                if status >= 500:
+                    d["errors"] += 1
+                ua = m["ua"]
+                if BOT.search(ua):
+                    d["bots"] += 1
+                    continue
+                parts = urllib.parse.urlsplit(m["uri"])
+                page = PAGES.get(parts.path)
+                if page is None or status != 200 or m["method"] not in ("GET", "POST"):
+                    continue
+                d["views"] += 1
+                d["hours"][when.hour] += 1
+                d["visitors"].add(hashlib.blake2b(key + m["ip"].encode() + b"|" + ua.encode(), digest_size=12).digest())
+                if MOBILE.search(ua):
+                    d["mobile"] += 1
+                query = urllib.parse.parse_qs(parts.query)
+                searched = (page == "callsign" and (query.get("callsign", [""])[0].strip() or m["method"] == "POST")) or \
+                           (page == "pcname" and (query.get("pcname", [""])[0].strip() or m["method"] == "POST"))
+                if searched:
+                    d[page] += 1
+                    if m["result"] in ("found", "none"):
+                        d[m["result"]] += 1
+                ref = urllib.parse.urlsplit(m["ref"]).hostname if m["ref"] not in ("", "-") else None
+                if ref:
+                    ref = ref.lower().removeprefix("www.")
+                    if ref not in OWN_HOSTS and DOMAIN_OK.match(ref):
+                        d["refs"][ref] = d["refs"].get(ref, 0) + 1
+
+    if not days:
+        log("no requests in the logs read")
+        return 0
+    write = sorted(days)
+    if older_exist and len(write) > 1:
+        write = write[1:]           # the earliest day continues in older files: only part of it was read
+
+    sql = ["\\set ON_ERROR_STOP on", "BEGIN;",
+           """CREATE TABLE IF NOT EXISTS public.site_stats_daily (
+  day date PRIMARY KEY, page_views integer NOT NULL, visitors integer NOT NULL,
+  callsign_searches integer NOT NULL, pcname_searches integer NOT NULL,
+  searches_found integer NOT NULL, searches_none integer NOT NULL,
+  mobile_views integer NOT NULL, bot_requests integer NOT NULL, server_errors integer NOT NULL,
+  views_by_hour integer[] NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());""",
+           """CREATE TABLE IF NOT EXISTS public.site_stats_referrers (
+  day date NOT NULL, domain text NOT NULL, visits integer NOT NULL, PRIMARY KEY (day, domain));""",
+           f"GRANT SELECT ON public.site_stats_daily, public.site_stats_referrers TO {WEB_ROLE};"]
+    for day in write:
+        d = days[day]
+        iso = day.isoformat()
+        sql.append(f"DELETE FROM public.site_stats_daily WHERE day = '{iso}';")
+        sql.append(f"DELETE FROM public.site_stats_referrers WHERE day = '{iso}';")
+        hours = "{" + ",".join(str(h) for h in d["hours"]) + "}"
+        sql.append("INSERT INTO public.site_stats_daily (day, page_views, visitors, callsign_searches, pcname_searches,"
+                   " searches_found, searches_none, mobile_views, bot_requests, server_errors, views_by_hour) VALUES "
+                   f"('{iso}', {d['views']}, {len(d['visitors'])}, {d['callsign']}, {d['pcname']}, {d['found']},"
+                   f" {d['none']}, {d['mobile']}, {d['bots']}, {d['errors']}, '{hours}');")
+        for domain, n in sorted(d["refs"].items(), key=lambda kv: -kv[1])[:25]:
+            sql.append(f"INSERT INTO public.site_stats_referrers VALUES ('{iso}', '{domain}', {n});")
+    sql.append("COMMIT;")
+    r = subprocess.run(["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-d", DB],
+                       input="\n".join(sql) + "\n", text=True, capture_output=True,
+                       env={**os.environ, "PGOPTIONS": "-c client_min_messages=warning"}, cwd="/")
+    if r.returncode != 0:
+        log("ERROR: could not save stats: " + (r.stderr or r.stdout).strip()[:400])
+        return 1
+    last = days[write[-1]]
+    log(f"saved {len(write)} day(s) {write[0]}..{write[-1]} from {len(use)} log file(s); "
+        f"{write[-1]}: {last['views']} page views, {len(last['visitors'])} visitors, "
+        f"{last['callsign'] + last['pcname']} searches")
+    return 0
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0:
+        sys.exit("must run as root")
+    sys.exit(main())

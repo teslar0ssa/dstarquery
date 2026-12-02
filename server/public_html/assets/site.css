@@ -251,6 +251,22 @@ td.cs { font-family: var(--mono); font-weight: 700; letter-spacing: .05em; white
 .intro p { margin: 0 0 .75rem; }
 details summary { cursor: pointer; color: var(--link); }
 
+/* ---------- Stats page ---------- */
+.stats-intro h1 { margin: 0 0 .35rem; font-size: 1.6rem; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; }
+.tile { background: var(--surface); border: 1px solid var(--rule); border-radius: calc(var(--radius) + 2px); padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .3rem; }
+.tile .value { font-family: var(--mono); font-size: 2.1rem; font-weight: 700; line-height: 1.1; color: var(--accent); }
+.tile .label { color: var(--text); font-size: .9rem; }
+.tile small { color: var(--muted); font-size: .8rem; }
+.today { margin: -.5rem 0 0; color: var(--muted); font-size: .9rem; }
+.chart-box { padding: .5rem 1.5rem 1rem; }
+.chart { display: block; width: 100%; height: 9rem; border-bottom: 1px solid var(--border); }
+.chart .bar { fill: var(--accent); }
+.chart .bar:hover { fill: var(--text); }
+.axis { display: flex; justify-content: space-between; gap: 1rem; margin: .4rem 0 0; color: var(--muted); font-size: .78rem; font-family: var(--mono); }
+:root:not([data-look="console"]) .tile { border-color: var(--border); }
+:root:not([data-look="console"]) .tile .value { font-family: var(--ui); }
+
 /* ---------- Footer ---------- */
 footer.site { border-top: 1px solid var(--rule); color: var(--muted); font-size: .85rem; }
 footer.site .wrap { padding-block: 1.5rem 2rem; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 2.5rem; }
