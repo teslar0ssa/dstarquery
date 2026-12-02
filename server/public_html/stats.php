@@ -68,7 +68,9 @@ $all = db_rows(
             sum(callsign_searches) AS callsign, sum(pcname_searches) AS pcname, count(*) AS days
        FROM site_stats_daily'
 )[0];
-$foundSince = db_rows('SELECT min(day)::text AS d FROM site_stats_daily WHERE searches_found + searches_none > 0')[0]['d'] ?? $today;
+// First day in the 30-day window with found/not-found results (that counting began 2026-12-01).
+$foundSince = db_rows('SELECT min(day)::text AS d FROM site_stats_daily
+                        WHERE searches_found + searches_none > 0 AND day BETWEEN $1 AND $2', $p30)[0]['d'] ?? $today;
 $todayRow = db_rows('SELECT page_views, visitors, callsign_searches + pcname_searches AS searches
                        FROM site_stats_daily WHERE day = $1', [$today])[0] ?? null;
 
@@ -133,7 +135,8 @@ $judged   = (int) $sum['found'] + (int) $sum['none'];
 <section class="tiles" aria-label="Last 30 days">
   <div class="tile"><span class="value"><?= n($sum['avg_visitors']) ?></span><span class="label">visitors a day<br><small>on average</small></span></div>
   <div class="tile"><span class="value"><?= n($searches) ?></span><span class="label">searches<br><small><?= n($sum['callsign']) ?> callsign · <?= n($sum['pcname']) ?> PC name</small></span></div>
-  <div class="tile"><span class="value"><?= $judged ? pct($sum['found'], $judged) : '–' ?></span><span class="label">of searches found a registration<br><small><?= $judged ? 'of ' . n($judged) . ' checked since ' . h(date('M j, Y', strtotime($foundSince))) : 'not counted yet' ?></small></span></div>
+  <div class="tile"><span class="value"><?= $judged ? pct($sum['found'], $judged) : '–' ?></span><span class="label">of searches found a registration<br><small><?= !$judged ? 'not counted yet'
+        : 'of ' . n($judged) . ' checked' . ($foundSince > $p30[0] ? ' since ' . h(date('M j, Y', strtotime($foundSince))) : '') ?></small></span></div>
   <div class="tile"><span class="value"><?= pct($sum['mobile'], $sum['views']) ?></span><span class="label">of page views on phones and tablets<br><small><?= n($sum['views']) ?> page views</small></span></div>
 </section>
 <?php if ($todayRow): ?>
