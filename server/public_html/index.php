@@ -86,8 +86,9 @@ if ($raw === '') {
     ?>
 <?php
     // Registration check: a callsign should be registered at exactly one gateway.
-    $gw = fn ($cs) => preg_replace('/\s+/', ' ', trim($cs));          // "WD5TR  B" -> "WD5TR B"
+    $gw = fn ($cs) => preg_replace('/\s+/', ' ', trim($cs));
     if (count($repeaters) > 1) {
+        $central = in_array('REGIST', array_map(fn ($r) => $gw($r['repeater']), $repeaters), true);
         $names = array_map(fn ($r) => '<strong>' . h($gw($r['repeater'])) . '</strong>', $repeaters);
         $list  = implode(', ', array_slice($names, 0, -1)) . ' and ' . end($names);
         $homes = array_values(array_filter($repeaters, fn ($r) => (int) $r['terminals'] > 0));
@@ -104,7 +105,9 @@ if ($raw === '') {
     <p><strong><?= h($call) ?></strong> is registered on <?= $list ?>. A callsign should be registered on only one
        D*STAR gateway: duplicate registrations cause problems in the D*STAR registration database and can keep
        calls routed to <?= h($call) ?> from reaching it.</p>
-    <p><?= $keep ?> Only the gateway where a registration was made can change or remove it.</p>
+    <p><?= $keep ?> Only the gateway where a registration was made can change or remove it.<?= $central
+        ? ' <strong>REGIST</strong> is the central registration server, <a href="https://regist.dstargateway.org/">regist.dstargateway.org</a>; its administrators handle that one.'
+        : '' ?></p>
   </div>
 </section>
 <?php
@@ -154,9 +157,13 @@ if ($raw === '') {
       <tbody>
 <?php foreach ($repeaters as $r): ?>
         <tr>
-          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?></td>
+          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?><?= $gw($r['repeater']) === 'REGIST' ? ' <span class="count">central registration server</span>' : '' ?></td>
           <td class="num"><?= (int) $r['terminals'] ?></td>
-          <td class="num link"><a href="http://www.dstarusers.org/viewrepeater.php?system=<?= h(rawurlencode(strtoupper($r['repeater']))) ?>" title="<?= h($r['repeater']) ?> on DstarUsers"><span class="link-text">DstarUsers </span>↗</a></td>
+<?php if ($gw($r['repeater']) === 'REGIST'): ?>
+          <td class="num link"><a href="https://regist.dstargateway.org/" title="The central registration server"><span class="link-text">regist.dstargateway.org </span>↗</a></td>
+<?php else: ?>
+          <td class="num link"><a href="http://www.dstarusers.org/viewrepeater.php?system=<?= h(rawurlencode(strtoupper(trim($r['repeater'])))) ?>" title="<?= h(trim($r['repeater'])) ?> on DstarUsers"><span class="link-text">DstarUsers </span>↗</a></td>
+<?php endif; ?>
         </tr>
 <?php endforeach; ?>
       </tbody>
