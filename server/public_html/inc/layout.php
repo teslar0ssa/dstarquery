@@ -213,6 +213,7 @@ function page_end(): void
       <a href="https://status.ke5bms.com">Status page</a>
       <a href="http://www.dstarusers.org">DstarUsers.org</a>
       <a href="/stats.php">Site stats</a>
+      <a href="<?= h(SOURCE_URL) ?>">Source code</a>
     </p>
     <p class="copy">© 2012–<?= h($year) ?> Dave Kleinatland, KE5BMS · Original codebase © 2009–2012 William Stillwell, KI4SWY</p>
     <details class="revisions">

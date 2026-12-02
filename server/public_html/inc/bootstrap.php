@@ -4,6 +4,8 @@ declare(strict_types=1);
 if (!defined('DSQ')) { http_response_code(404); exit; }
 
 const SITE_NAME        = 'D*STAR Information Query';
+// Where the site's code lives (linked in the footer as "Source code").
+const SOURCE_URL       = 'https://github.com/teslar0ssa/dstarquery';
 const SITE_URL         = 'https://query.ke5bms.com';
 // The website reads the database as role "apache" (php-fpm's OS user) over the local
 // socket with peer authentication: no password exists or is stored anywhere.

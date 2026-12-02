@@ -26,7 +26,7 @@ RELEASES=$BASE/releases
 DOCROOT=/home/query/public_html
 DOCROOT_OWNER=query:query
 SITE_HOST=query.ke5bms.com
-HEALTH_MARKER='D\*STAR Information Query'   # text the home page must contain
+HEALTH_MARKER='id="callsign"'                 # the lookup box: on every copy's home page, whatever its name
 KEEP_RELEASES=10
 MAX_BYTES=$((20 * 1024 * 1024))
 

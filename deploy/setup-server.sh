@@ -49,6 +49,10 @@ install -o root -g root -m 440 "$HERE/sudoers-dstarquery-deploy" /etc/sudoers.d/
 install -d -o root -g root -m 700 /var/lib/dstarquery /var/lib/dstarquery/releases
 command -v restorecon >/dev/null && restorecon /usr/local/sbin/dstarquery-deploy /etc/sudoers.d/dstarquery-deploy
 
+say "Making sure logs are rotated (logrotate's nightly timer)"
+# Some installs ship with it off; then nginx's and PHP's logs grow without limit.
+systemctl enable --now logrotate.timer 2>/dev/null || echo "    logrotate.timer not found; check how this system rotates logs"
+
 AUTH="$DEPLOY_HOME/.ssh/authorized_keys"
 if [ -s "$AUTH" ] && [ "$NEW_KEY" = 0 ]; then
   say "Deploy key already exists; leaving it alone (use --new-key to replace it)"
