@@ -28,6 +28,9 @@ import sys
 import urllib.parse
 import zoneinfo
 
+# cron runs jobs with PATH=/usr/bin:/bin; runuser (and other admin tools) live in /usr/sbin.
+os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 LOG_GLOB = os.environ.get("DSQ_STATS_LOGS", "/var/log/nginx/access.log*")   # override for testing
 DB = "dstar_global"
 WEB_ROLE = "apache"
@@ -223,4 +226,8 @@ if __name__ == "__main__":
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         sys.exit(0)                               # another run is still going; the next hour catches up
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:                        # make failures visible in the journal, not just cron mail
+        log(f"ERROR: {type(e).__name__}: {e}")
+        raise
