@@ -1,12 +1,13 @@
 /* D*STAR Information Query - one stylesheet, no frameworks, no web fonts.
    Display settings are attributes on <html>, set by site.js from the visitor's choices:
-     data-look     console (default) | clean
-     data-theme    light | dark      (without JavaScript: the system setting)
+     data-look     clean (default) | console
+     data-theme    light (default) | dark
      data-palette  standard (default) | cvd (color-blind friendly) | contrast (high contrast)
+   Without JavaScript the page is Clean and Light.
    Each look defines its colors per light/dark; a palette then adjusts status colors (and, for
    high contrast, text and borders). Status dots also differ in shape: ● ok, ▲ late, ■ stale. */
 
-/* ---------- Console look (default): light ---------- */
+/* ---------- Console look: light (these are also the base values the Clean look overrides) ---------- */
 :root {
   --bg: #f4f1ea; --surface: #fffdf8; --raised: #f7f3ea; --border: #d9d1c1; --rule: #ebe4d6;
   --text: #1c1a16; --muted: #625b4f; --accent: #a65606; --accent-text: #ffffff; --link: #8f4b05;
@@ -24,7 +25,7 @@
   --data-font: var(--mono);
   color-scheme: light;
 }
-/* Console: dark (chosen, or the system setting when nothing was chosen or JavaScript is off) */
+/* Console: dark */
 :root[data-theme="dark"] {
   --bg: #0c0f12; --surface: #13181d; --raised: #171d23; --border: #2a333c; --rule: #1f262d;
   --text: #e4e9ec; --muted: #9aa6b1; --accent: #f0a63a; --accent-text: #1a1205; --link: #f0a63a;
@@ -35,21 +36,8 @@
   --ok: #4fd486; --late: #e8b13a; --bad: #ff6b5b; --unknown: #9aa6b1;
   color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0c0f12; --surface: #13181d; --raised: #171d23; --border: #2a333c; --rule: #1f262d;
-    --text: #e4e9ec; --muted: #9aa6b1; --accent: #f0a63a; --accent-text: #1a1205; --link: #f0a63a;
-    --button: #f0a63a; --button-text: #1a1205; --input-bg: #0f1317;
-    --notice-bg: #1b1609; --notice-border: #4a3a1a; --notice-text: #f5d9a8;
-    --alert-bg: #2a110d; --alert-border: #7a2e22; --alert-text: #ffd2c8;
-    --badge-border: #6b5020; --badge-text: #f0a63a;
-    --ok: #4fd486; --late: #e8b13a; --bad: #ff6b5b; --unknown: #9aa6b1;
-    color-scheme: dark;
-  }
-}
-
-/* ---------- Clean look (set by site.js, which always sets data-theme too) ---------- */
-:root[data-look="clean"] {
+/* ---------- Clean look (the default: any page not set to Console) ---------- */
+:root:not([data-look="console"]) {
   --bg: #f5f6f8; --surface: #ffffff; --raised: #f3f5f8; --border: #dfe3e9; --rule: #eef0f3;
   --text: #12161c; --muted: #555f6d; --accent: #1d4fd8; --accent-text: #ffffff; --link: #1d4fd8;
   --button: #1d4fd8; --button-text: #ffffff; --input-bg: #ffffff;
@@ -63,7 +51,7 @@
   --label-color: var(--text); --label-weight: 700; --head-rule: 0;
   color-scheme: light;
 }
-:root[data-look="clean"][data-theme="dark"] {
+:root:not([data-look="console"])[data-theme="dark"] {
   --bg: #0f1216; --surface: #171b21; --raised: #1b2027; --border: #2a313b; --rule: #222831;
   --text: #e6e9ee; --muted: #a0aab7; --accent: #7ea6ff; --accent-text: #0b1020; --link: #8fb2ff;
   --button: #7ea6ff; --button-text: #0b1020; --input-bg: #0f1216;
@@ -89,7 +77,7 @@
   --badge-border: #000000; --badge-text: #000000; --badge-bg: #ffffff;
   --ok: #005c22; --late: #6b4000; --bad: #a3001b; --unknown: #000000;
 }
-:root[data-palette="contrast"][data-look="clean"][data-theme="light"] {
+:root[data-palette="contrast"]:not([data-look="console"])[data-theme="light"] {
   --hero-bg: transparent; --hero-text: #000000; --hero-kicker: #000000; --hero-sub: #000000;
   --button: #000000; --button-text: #ffffff; --accent: #0033a0;
 }
@@ -266,41 +254,41 @@ ul.history li { padding: .1rem 0; }
 .revisions details { margin-left: 1rem; }
 
 /* ---------- Clean look: layout and type differences ---------- */
-:root[data-look="clean"] .brand .mark {
+:root:not([data-look="console"]) .brand .mark {
   display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 8px;
   background: var(--accent); color: var(--accent-text); font-weight: 800; font-size: .95rem;
 }
-:root[data-look="clean"] .brand .name { font-family: var(--ui); font-size: 1.05rem; letter-spacing: 0; text-transform: none; font-weight: 700; }
-:root[data-look="clean"] .brand .star { color: inherit; }
-:root[data-look="clean"] .byline { letter-spacing: 0; text-transform: none; font-size: .85rem; }
-:root[data-look="clean"] header nav { gap: .25rem; }
-:root[data-look="clean"] header nav a { padding: .5rem .8rem; border-radius: 8px; border: 0; font-size: .9rem; letter-spacing: 0; text-transform: none; }
-:root[data-look="clean"] header nav a[aria-current="page"] { background: var(--badge-bg); color: var(--badge-text); }
-:root[data-look="clean"] .status p, :root[data-look="clean"] footer .gateways { font-family: var(--ui); }
-:root[data-look="clean"] .health { letter-spacing: 0; text-transform: none; }
-:root[data-look="clean"] form.lookup { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; }
-:root[data-look="clean"] form.lookup input { font-size: 1.15rem; letter-spacing: .04em; height: 3rem; }
-:root[data-look="clean"] form.lookup button { height: 3rem; font-size: .95rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
-:root[data-look="clean"] .id { flex-direction: column; gap: 1rem; align-self: start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; }
-:root[data-look="clean"] .hero { flex: none; padding: 0; gap: .35rem; }
-:root[data-look="clean"] .hero p { font-family: var(--ui); text-transform: none; letter-spacing: 0; font-size: .9rem; }
-:root[data-look="clean"] .hero h1 { font-size: 2.5rem; letter-spacing: .03em; }
-:root[data-look="clean"] .hero .kicker { order: 2; }
-:root[data-look="clean"] .hero h1 { order: 1; }
-:root[data-look="clean"] .hero .summary { order: 3; }
-:root[data-look="clean"] .facts { flex: none; padding: 0; border: 0; background: none; grid-template-columns: 6rem 1fr; }
-:root[data-look="clean"] .facts dt { font-size: .9rem; font-weight: 400; letter-spacing: 0; text-transform: none; padding-top: 0; }
-:root[data-look="clean"] .card { border-color: var(--border); }
-:root[data-look="clean"] .card h2 { padding-bottom: .25rem; }
-:root[data-look="clean"] .data td { font-family: var(--ui); }
-:root[data-look="clean"] .data td.cs, :root[data-look="clean"] td.mono { font-family: var(--mono); }
-:root[data-look="clean"] .data td.cs:first-child { color: var(--text); }
-:root[data-look="clean"] .badge { border-radius: 99px; letter-spacing: 0; text-transform: none; font-size: .75rem; font-weight: 600; }
-:root[data-look="clean"] thead th { letter-spacing: .06em; }
-:root[data-look="clean"] footer.site { background: var(--surface); }
+:root:not([data-look="console"]) .brand .name { font-family: var(--ui); font-size: 1.05rem; letter-spacing: 0; text-transform: none; font-weight: 700; }
+:root:not([data-look="console"]) .brand .star { color: inherit; }
+:root:not([data-look="console"]) .byline { letter-spacing: 0; text-transform: none; font-size: .85rem; }
+:root:not([data-look="console"]) header nav { gap: .25rem; }
+:root:not([data-look="console"]) header nav a { padding: .5rem .8rem; border-radius: 8px; border: 0; font-size: .9rem; letter-spacing: 0; text-transform: none; }
+:root:not([data-look="console"]) header nav a[aria-current="page"] { background: var(--badge-bg); color: var(--badge-text); }
+:root:not([data-look="console"]) .status p, :root:not([data-look="console"]) footer .gateways { font-family: var(--ui); }
+:root:not([data-look="console"]) .health { letter-spacing: 0; text-transform: none; }
+:root:not([data-look="console"]) form.lookup { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; }
+:root:not([data-look="console"]) form.lookup input { font-size: 1.15rem; letter-spacing: .04em; height: 3rem; }
+:root:not([data-look="console"]) form.lookup button { height: 3rem; font-size: .95rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+:root:not([data-look="console"]) .id { flex-direction: column; gap: 1rem; align-self: start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; }
+:root:not([data-look="console"]) .hero { flex: none; padding: 0; gap: .35rem; }
+:root:not([data-look="console"]) .hero p { font-family: var(--ui); text-transform: none; letter-spacing: 0; font-size: .9rem; }
+:root:not([data-look="console"]) .hero h1 { font-size: 2.5rem; letter-spacing: .03em; }
+:root:not([data-look="console"]) .hero .kicker { order: 2; }
+:root:not([data-look="console"]) .hero h1 { order: 1; }
+:root:not([data-look="console"]) .hero .summary { order: 3; }
+:root:not([data-look="console"]) .facts { flex: none; padding: 0; border: 0; background: none; grid-template-columns: 6rem 1fr; }
+:root:not([data-look="console"]) .facts dt { font-size: .9rem; font-weight: 400; letter-spacing: 0; text-transform: none; padding-top: 0; }
+:root:not([data-look="console"]) .card { border-color: var(--border); }
+:root:not([data-look="console"]) .card h2 { padding-bottom: .25rem; }
+:root:not([data-look="console"]) .data td { font-family: var(--ui); }
+:root:not([data-look="console"]) .data td.cs, :root:not([data-look="console"]) td.mono { font-family: var(--mono); }
+:root:not([data-look="console"]) .data td.cs:first-child { color: var(--text); }
+:root:not([data-look="console"]) .badge { border-radius: 99px; letter-spacing: 0; text-transform: none; font-size: .75rem; font-weight: 600; }
+:root:not([data-look="console"]) thead th { letter-spacing: .06em; }
+:root:not([data-look="console"]) footer.site { background: var(--surface); }
 @media (min-width: 56rem) {
-  :root[data-look="clean"] .result { grid-template-columns: minmax(17rem, 22rem) 1fr; align-items: start; }
-  :root[data-look="clean"] .result .id { grid-row: span 3; }
+  :root:not([data-look="console"]) .result { grid-template-columns: minmax(17rem, 22rem) 1fr; align-items: start; }
+  :root:not([data-look="console"]) .result .id { grid-row: span 3; }
 }
 
 /* ---------- Phones ---------- */
@@ -311,9 +299,9 @@ ul.history li { padding: .1rem 0; }
   .brand .long, .byline { display: none; }
   header nav { order: 3; flex-basis: 100%; gap: 1.5rem; }
   header nav a { padding-block: .6rem; }
-  :root[data-look="clean"] header nav { gap: 0; }
-  :root[data-look="clean"] header nav a { flex: 1 1 0; text-align: center; border-radius: 0; background: none; border-bottom: 2px solid transparent; }
-  :root[data-look="clean"] header nav a[aria-current="page"] { background: none; color: var(--text); border-bottom-color: var(--accent); }
+  :root:not([data-look="console"]) header nav { gap: 0; }
+  :root:not([data-look="console"]) header nav a { flex: 1 1 0; text-align: center; border-radius: 0; background: none; border-bottom: 2px solid transparent; }
+  :root:not([data-look="console"]) header nav a[aria-current="page"] { background: none; color: var(--text); border-bottom-color: var(--accent); }
   .tools { order: 2; }
   main.wrap { padding-block: 1rem 2rem; gap: 1rem; }
   form.lookup .row { flex-direction: column; }

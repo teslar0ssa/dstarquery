@@ -165,7 +165,7 @@ function page_start(string $title, string $active): void
 </header>
 <?php if (date('Y-m-d') < DISPLAY_HINT_UNTIL): ?>
 <div id="display-hint" class="display-hint" hidden>
-  <p class="wrap"><span><strong>New look!</strong> Prefer the old style, or need easier-to-read colors? Pick a look, light or dark, and color-blind-friendly or high-contrast colors with the settings button
+  <p class="wrap"><span><strong>New look!</strong> Prefer a different style, or need easier-to-read colors? Pick a look, light or dark, and color-blind-friendly or high-contrast colors with the settings button
     <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
     at the top.</span>
     <span class="actions"><button type="button" id="display-hint-show">Show me</button><button type="button" id="display-hint-close" class="quiet">Dismiss</button></span></p>

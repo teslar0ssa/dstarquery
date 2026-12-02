@@ -26,8 +26,8 @@ const DISPLAY_HINT_UNTIL = '2027-03-01';
 
 // Display settings offered in the header (site.js saves the visitor's choices in their browser).
 const DISPLAY_SETTINGS = [
-    'look'    => ['Look', ['console' => 'Console', 'clean' => 'Clean']],
-    'theme'   => ['Brightness', ['auto' => 'Match device', 'light' => 'Light', 'dark' => 'Dark']],
+    'look'    => ['Look', ['clean' => 'Clean', 'console' => 'Console']],
+    'theme'   => ['Brightness', ['light' => 'Light', 'dark' => 'Dark', 'auto' => 'Match device']],
     'palette' => ['Colors', ['standard' => 'Standard', 'cvd' => 'Color-blind friendly', 'contrast' => 'High contrast']],
 ];
 
