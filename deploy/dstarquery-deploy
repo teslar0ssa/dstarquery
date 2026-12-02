@@ -38,6 +38,7 @@ SYSTEM_FILES=(
   "server/sbin/dstarquery-import|/usr/local/sbin/dstarquery-import|root:root|700"
   "server/sbin/dstarquery-feed-accounts|/usr/local/sbin/dstarquery-feed-accounts|root:root|700"
   "server/sbin/dstarquery-stats|/usr/local/sbin/dstarquery-stats|root:root|700"
+  "server/logrotate/nginx|/etc/logrotate.d/nginx|root:root|644"
   "server/ssh/60-dstarquery-feed.conf|/etc/ssh/sshd_config.d/60-dstarquery-feed.conf|root:root|600"
   "server/postgres/pg_hba.conf|/var/lib/pgsql/data/pg_hba.conf|postgres:postgres|600"
   "deploy/dstarquery-deploy|/usr/local/sbin/dstarquery-deploy|root:root|700"

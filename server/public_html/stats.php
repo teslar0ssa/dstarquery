@@ -97,6 +97,12 @@ $months = db_rows(
             sum(searches_found) AS found, sum(searches_found + searches_none) AS judged
        FROM site_stats_daily GROUP BY date_trunc('month', day) ORDER BY date_trunc('month', day) DESC LIMIT 24"
 );
+$years = db_rows(
+    "SELECT extract(year FROM day)::int AS year, count(*) AS days, min(day)::text AS first,
+            sum(visitors) AS visitors, sum(page_views) AS views,
+            sum(callsign_searches) AS callsign, sum(pcname_searches) AS pcname
+       FROM site_stats_daily GROUP BY 1 ORDER BY 1 DESC"
+);
 $refs = db_rows(
     'SELECT domain, sum(visits) AS visits FROM site_stats_referrers
       WHERE day BETWEEN $1 AND $2 GROUP BY domain ORDER BY visits DESC, domain LIMIT 10',
@@ -148,8 +154,28 @@ $judged   = (int) $sum['found'] + (int) $sum['none'];
 </section>
 <?php endif; ?>
 
+<?php if (count($years) > 1): ?>
 <section class="card">
-  <h2>By month</h2>
+  <h2>By year</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Year</th><th class="num">Visitors a day</th><th class="num">Callsign searches</th><th class="num">PC name searches</th><th class="num">Page views</th></tr></thead>
+    <tbody>
+<?php foreach ($years as $y): ?>
+      <tr>
+        <td data-label="Year"><?= (int) $y['year'] ?><?= (int) $y['year'] === (int) date('Y') ? ' <span class="count">(so far)</span>' : '' ?><?= (int) $y['year'] !== (int) date('Y') && (int) $y['days'] < 365 ? ' <span class="count">(' . n($y['days']) . ' days' . ($y['first'] > $y['year'] . '-01-01' ? ', from ' . h(date('M j', strtotime($y['first']))) : '') . ')</span>' : '' ?></td>
+        <td class="num" data-label="Visitors a day"><?= n(round((int) $y['visitors'] / max(1, (int) $y['days']))) ?></td>
+        <td class="num" data-label="Callsign searches"><?= n($y['callsign']) ?></td>
+        <td class="num" data-label="PC name searches"><?= n($y['pcname']) ?></td>
+        <td class="num" data-label="Page views"><?= n($y['views']) ?></td>
+      </tr>
+<?php endforeach; ?>
+    </tbody>
+  </table></div>
+</section>
+<?php endif; ?>
+
+<section class="card">
+  <h2>By month <span class="count">· last 24</span></h2>
   <div class="scroll"><table class="stack">
     <thead><tr><th>Month</th><th class="num">Visitors a day</th><th class="num">Callsign searches</th><th class="num">PC name searches</th><th class="num">Found</th><th class="num">Page views</th></tr></thead>
     <tbody>

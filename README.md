@@ -43,6 +43,7 @@ counted hourly from the web server's logs (no cookies, no IP addresses kept).
 | `server/feed/senders.conf.example` | format for `/etc/dstarquery/feed-senders.conf` (which gateways may upload; kept only on the server) | query server |
 | `server/ssh/60-dstarquery-feed.conf` | `/etc/ssh/sshd_config.d/`: SFTP-only upload accounts | query server |
 | `server/sbin/dstarquery-stats` | `/usr/local/sbin/`: hourly usage counts from nginx's logs for `stats.php` (no IPs kept) | query server |
+| `server/logrotate/nginx` | `/etc/logrotate.d/nginx`: daily rotation of the web server's logs, two weeks kept | query server |
 | `server/cron/root.crontab` | root's crontab | query server |
 | `server/nginx/` | `/etc/nginx/` (`nginx.conf`, `default.d/php.conf`, `conf.d/php-fpm.conf`) | query server |
 | `server/postgres/pg_hba.conf` | `/var/lib/pgsql/data/pg_hba.conf` | query server |
