@@ -9,11 +9,11 @@ registration problems or making sure a new request isn't a duplicate. A second l
 behind a PC name.
 
 <p>
-  <img src="docs/images/lookup-desktop.png" alt="A callsign lookup in the Clean look, light mode: licence details on the left, the gateways the callsign is registered at and its three terminals on the right" width="640">
-  <img src="docs/images/lookup-phone.png" alt="The same lookup on a phone in the Console look, dark mode" width="200">
+  <img src="docs/images/lookup-desktop.png" alt="A callsign lookup in the Clean look, light mode: a red warning that the callsign is registered on two gateways, then its licence details, the gateways it is registered at and its three terminals" width="640">
+  <img src="docs/images/lookup-phone.png" alt="The same lookup on a phone in the Console look, dark mode: the warning and the callsign panel" width="200">
 </p>
 
-*(Sample data for the placeholder callsign N0CALL.)*
+*(Sample data for the placeholder callsign N0CALL, set up to show the duplicate-registration warning.)*
 
 ## Features
 
