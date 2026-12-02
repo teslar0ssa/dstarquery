@@ -106,7 +106,7 @@ if ($raw === '') {
        D*STAR gateway: duplicate registrations cause problems in the D*STAR registration database and can keep
        calls routed to <?= h($call) ?> from reaching it.</p>
     <p><?= $keep ?> Only the gateway where a registration was made can change or remove it.<?= $central
-        ? ' <strong>REGIST</strong> is the central registration server, <a href="https://regist.dstargateway.org/">regist.dstargateway.org</a>; its administrators handle that one.'
+        ? ' <strong>REGIST</strong> is the central registration gateway, <a href="https://regist.dstargateway.org/">regist.dstargateway.org</a>; its administrators handle that one.'
         : '' ?></p>
   </div>
 </section>
@@ -118,8 +118,10 @@ if ($raw === '') {
   <div>
     <h2 id="reg-check">Not registered on any gateway</h2>
     <p><strong><?= h($call) ?></strong> has no D*STAR registration, so it appears clear to register. Register at
-       one gateway only, usually your local repeater's: its registration page is listed on
-       <a href="http://www.dstarusers.org/repeaters.php">DStarUsers.org</a>.</p>
+       one gateway only, preferably your local repeater's: its registration page is listed on
+       <a href="http://www.dstarusers.org/repeaters.php">DStarUsers.org</a>. No D*STAR repeater near you? You can
+       register at REGIST, the central registration gateway, at
+       <a href="https://regist.dstargateway.org/">regist.dstargateway.org</a>.</p>
     <p>Already applied somewhere? Wait for that gateway to approve it rather than applying again. Approval can
        take a few days, and new registrations appear here shortly after.</p>
   </div>
@@ -157,10 +159,10 @@ if ($raw === '') {
       <tbody>
 <?php foreach ($repeaters as $r): ?>
         <tr>
-          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?><?= $gw($r['repeater']) === 'REGIST' ? ' <span class="count">central registration server</span>' : '' ?></td>
+          <td class="cs"><?= h($r['repeater']) ?><?= (int) $r['terminals'] > 0 ? '<span class="badge" title="Possible home gateway">★ Home</span>' : '' ?><?= $gw($r['repeater']) === 'REGIST' ? ' <span class="count">central registration gateway</span>' : '' ?></td>
           <td class="num"><?= (int) $r['terminals'] ?></td>
 <?php if ($gw($r['repeater']) === 'REGIST'): ?>
-          <td class="num link"><a href="https://regist.dstargateway.org/" title="The central registration server"><span class="link-text">regist.dstargateway.org </span>↗</a></td>
+          <td class="num link"><a href="https://regist.dstargateway.org/" title="The central registration gateway"><span class="link-text">regist.dstargateway.org </span>↗</a></td>
 <?php else: ?>
           <td class="num link"><a href="http://www.dstarusers.org/viewrepeater.php?system=<?= h(rawurlencode(strtoupper(trim($r['repeater'])))) ?>" title="<?= h(trim($r['repeater'])) ?> on DstarUsers"><span class="link-text">DstarUsers </span>↗</a></td>
 <?php endif; ?>
