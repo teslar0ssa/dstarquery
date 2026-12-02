@@ -19,6 +19,9 @@ behind a PC name.
 
 - **Callsign and PC-name lookups** from the D*STAR registration database, with licence details for US
   callsigns from [callook.info](https://callook.info). Times show in each visitor's own time zone.
+- **Registration check:** a red warning when a callsign is registered on more than one gateway (which
+  breaks callsign routing), with what to do about it, and a green note when a callsign isn't registered
+  anywhere and appears clear to register.
 - **Fed by several gateways at once.** Each sends a small export (a few MB) over SFTP every 15–60 minutes.
   The site shows the preferred gateway's data while it's current, and switches to a backup automatically
   if it falls behind or goes quiet. Every upload is checked before it's used, and the new data is swapped

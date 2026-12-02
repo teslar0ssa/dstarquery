@@ -233,6 +233,22 @@ td.cs { font-family: var(--mono); font-weight: 700; letter-spacing: .05em; white
   background: var(--badge-bg); color: var(--badge-text); font-family: var(--ui); font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap;
 }
 
+/* Registration check callouts: red (registered on several gateways), green (not registered anywhere).
+   Tinted from the palette's status colors, so the color-blind and high-contrast palettes apply too. */
+.callout {
+  display: flex; gap: 1rem; align-items: flex-start; padding: 1.1rem 1.4rem;
+  border: 2px solid var(--tone); border-radius: calc(var(--radius) + 2px); background: var(--surface); color: var(--text);
+}
+@supports (background: color-mix(in srgb, red 10%, white)) {
+  .callout { background: color-mix(in srgb, var(--tone) 10%, var(--surface)); }
+}
+.callout.bad { --tone: var(--bad); }
+.callout.ok  { --tone: var(--ok); }
+.callout h2 { margin: 0 0 .35rem; font-size: 1.15rem; color: var(--tone-text, var(--text)); }
+.callout p { margin: 0 0 .5rem; }
+.callout p:last-child { margin-bottom: 0; }
+.callout a { color: inherit; text-decoration: underline; }
+.callout-icon { flex: none; width: 1.75rem; height: 1.75rem; margin-top: .1rem; fill: none; stroke: var(--tone); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .msg { margin: 0; border-radius: var(--radius); padding: .9rem 1.25rem; border: 1px solid var(--rule); background: var(--surface); }
 .msg.error { border-color: var(--alert-border); background: var(--alert-bg); color: var(--alert-text); }
 .intro { color: var(--muted); margin: 0; }

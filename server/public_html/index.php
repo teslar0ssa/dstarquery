@@ -84,6 +84,46 @@ if ($raw === '') {
         }
     }
     ?>
+<?php
+    // Registration check: a callsign should be registered at exactly one gateway.
+    $gw = fn ($cs) => preg_replace('/\s+/', ' ', trim($cs));          // "WD5TR  B" -> "WD5TR B"
+    if (count($repeaters) > 1) {
+        $names = array_map(fn ($r) => '<strong>' . h($gw($r['repeater'])) . '</strong>', $repeaters);
+        $list  = implode(', ', array_slice($names, 0, -1)) . ' and ' . end($names);
+        $homes = array_values(array_filter($repeaters, fn ($r) => (int) $r['terminals'] > 0));
+        $keep  = count($homes) === 1
+            ? 'Keep the registration at <strong>' . h($gw($homes[0]['repeater'])) . '</strong>, where the terminals are (★ Home),
+               and ask the administrators of the other ' . (count($repeaters) > 2 ? 'gateways' : 'gateway') . ' to delete theirs.'
+            : 'Keep the registration at the gateway you actually use (normally your local repeater\'s) and ask the
+               administrators of the others to delete theirs.';
+        ?>
+<section class="callout bad" aria-labelledby="reg-check">
+  <svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>
+  <div>
+    <h2 id="reg-check">Registered on <?= count($repeaters) ?> gateways</h2>
+    <p><strong><?= h($call) ?></strong> is registered on <?= $list ?>. A callsign should be registered on only one
+       D*STAR gateway: duplicate registrations cause problems in the D*STAR registration database and can keep
+       calls routed to <?= h($call) ?> from reaching it.</p>
+    <p><?= $keep ?> Only the gateway where a registration was made can change or remove it.</p>
+  </div>
+</section>
+<?php
+    } elseif (!$repeaters && !$terminals) {
+        ?>
+<section class="callout ok" aria-labelledby="reg-check">
+  <svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
+  <div>
+    <h2 id="reg-check">Not registered on any gateway</h2>
+    <p><strong><?= h($call) ?></strong> has no D*STAR registration, so it appears clear to register. Register at
+       one gateway only, usually your local repeater's: its registration page is listed on
+       <a href="http://www.dstarusers.org/repeaters.php">DStarUsers.org</a>.</p>
+    <p>Already applied somewhere? Wait for that gateway to approve it rather than applying again. Approval can
+       take a few days, and new registrations appear here shortly after.</p>
+  </div>
+</section>
+<?php
+    }
+    ?>
 <div class="result">
   <div class="id">
     <section class="hero" aria-label="Callsign">
@@ -105,10 +145,6 @@ if ($raw === '') {
 <?php endif; ?>
   </div>
 <?php
-    if (!$repeaters && !$terminals) {
-        message('empty', 'No D*STAR registration found for <strong>' . h($call) . '</strong>.');
-    }
-
     if ($repeaters) {
         ?>
   <section class="card">
