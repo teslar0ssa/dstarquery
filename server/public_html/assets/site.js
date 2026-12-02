@@ -1,7 +1,7 @@
 // The site's one script. Loaded in <head> so the saved display settings apply before the page paints.
 //  1. Display settings, saved on this device (browser storage):
-//       look     console (default) | clean
-//       theme    light | dark | (nothing saved: follow the system setting)
+//       look     clean (default) | console
+//       theme    light (default) | dark | auto (follow the device's setting)
 //       palette  standard | cvd (color-blind friendly) | contrast (default: high contrast if the
 //                system asks for more contrast, otherwise standard)
 //     The sun/moon button flips light/dark; the sliders button opens all three settings.
@@ -11,8 +11,8 @@
   'use strict';
   var root = document.documentElement;
   var CHOICES = {
-    look:    ['console', 'clean'],
-    theme:   ['light', 'dark'],
+    look:    ['clean', 'console'],
+    theme:   ['light', 'dark', 'auto'],
     palette: ['standard', 'cvd', 'contrast']
   };
   var memory = {};   // used when storage is blocked (some private-browsing modes): this page only
@@ -25,7 +25,7 @@
     if (v === null && key in memory) { v = memory[key]; }
     return CHOICES[key].indexOf(v) >= 0 ? v : null;
   }
-  function save(key, value) {          // value null = forget (follow the default)
+  function save(key, value) {          // value null = forget (back to the default)
     memory[key] = value;
     try {
       if (value === null) { localStorage.removeItem(key); } else { localStorage.setItem(key, value); }
@@ -33,10 +33,11 @@
   }
 
   function settings() {
+    var choice = saved('theme') || 'light';
     return {
-      look: saved('look') || 'console',
-      theme: saved('theme') || (darkQuery && darkQuery.matches ? 'dark' : 'light'),
-      themeSaved: saved('theme'),
+      look: saved('look') || 'clean',
+      theme: choice === 'auto' ? (darkQuery && darkQuery.matches ? 'dark' : 'light') : choice,
+      themeChoice: choice,
       palette: saved('palette') || (contrastQuery && contrastQuery.matches ? 'contrast' : 'standard')
     };
   }
@@ -54,7 +55,7 @@
     }
     var panel = document.getElementById('display-panel');
     if (panel) {
-      var current = { look: s.look, theme: s.themeSaved || 'auto', palette: s.palette };
+      var current = { look: s.look, theme: s.themeChoice, palette: s.palette };
       var inputs = panel.querySelectorAll('input[type="radio"]');
       for (var i = 0; i < inputs.length; i++) {
         inputs[i].checked = current[inputs[i].name] === inputs[i].value;
@@ -64,7 +65,7 @@
 
   apply();
 
-  // Follow system changes for anything the visitor hasn't chosen.
+  // Follow device changes where the visitor chose "Match device" (and for the contrast default).
   function onSystemChange() { apply(); }
   [darkQuery, contrastQuery].forEach(function (q) {
     if (q && q.addEventListener) { q.addEventListener('change', onSystemChange); }
@@ -142,7 +143,7 @@
       panel.addEventListener('change', function (e) {
         var t = e.target;
         if (!t || !t.name || !(t.name in CHOICES)) { return; }
-        save(t.name, t.value === 'auto' ? null : t.value);
+        save(t.name, t.value);
         apply();
       });
     }
