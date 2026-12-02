@@ -127,7 +127,8 @@ $judged   = (int) $sum['found'] + (int) $sum['none'];
   <p class="intro">How the site is used, counted from the web server’s logs since <?= h(date('F j, Y', strtotime($first))) ?>.
      No cookies or tracking, and no IP addresses or searched callsigns are kept. Automated traffic (search engines, monitors) is left out.</p>
 <?php if ($updated !== null): ?>
-  <p class="updated">Updated every hour. Last update: <?= time_tag($updated, date('D M j, g:i A T', $updated)) ?></p>
+  <p class="updated">Updated every hour. Last update: <?= time_tag($updated, date('D M j, g:i A T', $updated)) ?><?=
+      time() - $updated > 9000 ? ' <strong class="late-note">Late: the hourly count hasn’t run since.</strong>' : '' ?></p>
 <?php endif; ?>
 </section>
 
