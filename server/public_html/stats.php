@@ -40,8 +40,10 @@ function bar_chart(array $bars, string $summary, int $height = 140): string
 
 try {
     $today = date('Y-m-d');
-    $since = db_rows('SELECT min(day)::text AS first, max(updated_at) AS updated FROM site_stats_daily');
-    $first = $since[0]['first'] ?? null;
+    $since = db_rows('SELECT min(day)::text AS first, extract(epoch FROM max(updated_at))::bigint AS updated
+                        FROM site_stats_daily');
+    $first   = $since[0]['first'] ?? null;
+    $updated = isset($since[0]['updated']) ? (int) $since[0]['updated'] : null;
 } catch (RuntimeException $e) {
     $first = null;                     // table not created yet (the counter hasn't run)
 }
@@ -61,6 +63,12 @@ $sum = db_rows(
        FROM site_stats_daily WHERE day BETWEEN $1 AND $2',
     $p30
 )[0];
+$all = db_rows(
+    'SELECT sum(page_views) AS views, round(avg(visitors)) AS avg_visitors,
+            sum(callsign_searches) AS callsign, sum(pcname_searches) AS pcname, count(*) AS days
+       FROM site_stats_daily'
+)[0];
+$foundSince = db_rows('SELECT min(day)::text AS d FROM site_stats_daily WHERE searches_found + searches_none > 0')[0]['d'] ?? $today;
 $todayRow = db_rows('SELECT page_views, visitors, callsign_searches + pcname_searches AS searches
                        FROM site_stats_daily WHERE day = $1', [$today])[0] ?? null;
 
@@ -114,19 +122,30 @@ $judged   = (int) $sum['found'] + (int) $sum['none'];
 ?>
 <section class="stats-intro">
   <h1>Site stats</h1>
-  <p class="intro">How the site is used, counted every hour from the web server’s logs since <?= h(date('F j, Y', strtotime($first))) ?>.
+  <p class="intro">How the site is used, counted from the web server’s logs since <?= h(date('F j, Y', strtotime($first))) ?>.
      No cookies or tracking, and no IP addresses or searched callsigns are kept. Automated traffic (search engines, monitors) is left out.</p>
+<?php if ($updated !== null): ?>
+  <p class="updated">Updated every hour. Last update: <?= time_tag($updated, date('D M j, g:i A T', $updated)) ?></p>
+<?php endif; ?>
 </section>
 
+<h2 class="period">Last 30 days</h2>
 <section class="tiles" aria-label="Last 30 days">
-  <div class="tile"><span class="value"><?= n($sum['avg_visitors']) ?></span><span class="label">visitors a day<br><small>average, last 30 days</small></span></div>
+  <div class="tile"><span class="value"><?= n($sum['avg_visitors']) ?></span><span class="label">visitors a day<br><small>on average</small></span></div>
   <div class="tile"><span class="value"><?= n($searches) ?></span><span class="label">searches<br><small><?= n($sum['callsign']) ?> callsign · <?= n($sum['pcname']) ?> PC name</small></span></div>
-  <div class="tile"><span class="value"><?= $judged ? pct($sum['found'], $judged) : '–' ?></span><span class="label">of searches found a registration<br><small>last 30 days</small></span></div>
+  <div class="tile"><span class="value"><?= $judged ? pct($sum['found'], $judged) : '–' ?></span><span class="label">of searches found a registration<br><small><?= $judged ? 'of ' . n($judged) . ' checked since ' . h(date('M j, Y', strtotime($foundSince))) : 'not counted yet' ?></small></span></div>
   <div class="tile"><span class="value"><?= pct($sum['mobile'], $sum['views']) ?></span><span class="label">of page views on phones and tablets<br><small><?= n($sum['views']) ?> page views</small></span></div>
 </section>
 <?php if ($todayRow): ?>
 <p class="hint today">Today so far: <?= n($todayRow['visitors']) ?> visitors, <?= n($todayRow['searches']) ?> searches, <?= n($todayRow['page_views']) ?> page views.</p>
 <?php endif; ?>
+
+<h2 class="period">All time <span class="count">· since <?= h(date('F j, Y', strtotime($first))) ?> (<?= n($all['days']) ?> days)</span></h2>
+<section class="tiles" aria-label="All time">
+  <div class="tile"><span class="value"><?= n((int) $all['callsign'] + (int) $all['pcname']) ?></span><span class="label">searches<br><small><?= n($all['callsign']) ?> callsign · <?= n($all['pcname']) ?> PC name</small></span></div>
+  <div class="tile"><span class="value"><?= n($all['views']) ?></span><span class="label">page views</span></div>
+  <div class="tile"><span class="value"><?= n($all['avg_visitors']) ?></span><span class="label">visitors a day<br><small>on average</small></span></div>
+</section>
 
 <section class="card">
   <h2>Searches per day</h2>
